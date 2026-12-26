@@ -125,7 +125,11 @@ def report(name, title, cases):
     start, end = f"<!-- {name} -->", f"<!-- end {name} -->"
     old = path.read_text(encoding="utf-8") if path.exists() else (
         "# Results\n\nWritten by `eval/run_eval.py`. The texts were written by the builder, "
-        "not taken from real handovers.\n")
+        "not taken from real handovers.\n\n"
+        "The 20 kept-aside texts have been run twice, both on 26 December 2026. After the first run "
+        "(13 of 13 gaps, 4 of 4 wrong facts, 0 of 63 false alarms, 1 of 80 unsure) the question "
+        "wording was changed because live use showed that \"eight o'clock\" was not matched to "
+        "8 pm. The new wording was chosen on the tuning texts and extra time phrases, not on these 20.\n")
     if start in old and end in old:
         old = old[:old.index(start)].rstrip() + "\n" + old[old.index(end) + len(end):]
     path.write_text(f"{old.rstrip()}\n\n{start}\n{body}{end}\n", encoding="utf-8", newline="\n")

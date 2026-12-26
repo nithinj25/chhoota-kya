@@ -173,6 +173,8 @@ Check only the **new clip**, not the old and new text joined together. If the nu
 - `update`: a changed fact ("Drip now stopped")
 - `resolve`: a finished task ("8 pm blood test done")
 
+On its own, 105B was not reliable at this: it sometimes called a fact "finished" just because it was mentioned. So 105B only picks out the statements and their exact words. Prism then decides which record entry each one is about, and whether it is new, changed or done. Anything Prism is unsure about is dropped.
+
 Nothing is saved until the nurse confirms. Every suggestion must include the exact words it came from. If those words are not in the transcript, code throws the suggestion away. New facts start as `normal`, and the nurse can mark them critical.
 
 ## 8. Sarvam APIs
@@ -205,10 +207,10 @@ Docs index: https://docs.sarvam.ai/llms.txt
   "questions": {
     "f1_mentioned": {
       "type": "noul",
-      "instructions": "Did the nurse say this about the patient: allergic to penicillin?",
+      "instructions": "The patient's record says: allergic to penicillin. Did the nurse mention this in the handover?",
       "criteria": {
-        "true": "The nurse states this fact, in any language or in different words",
-        "false": "The nurse does not state this fact, or says the opposite"
+        "true": "The nurse mentions it, in any language, in short or different words. A time without am or pm counts, such as 'eight o'clock' for 8 pm",
+        "false": "The nurse does not talk about it, or says the opposite"
       }
     },
     "f1_contradicted": {
@@ -230,7 +232,7 @@ Response shape (made-up scores):
                "f1_contradicted": { "type": "noul", "noul": 0.02 } } }
 ```
 
-- Wording matters. Asking whether the nurse "said something that conflicts with this fact" caught 9 of 18 wrong facts in tuning, and missed plain denials like "no drug allergies". Asking whether the handover "contradicts the record" caught 18 of 18.
+- Wording matters. Asking whether the nurse "said something that conflicts with this fact" caught 9 of 18 wrong facts in tuning, and missed plain denials like "no drug allergies". Asking whether the handover "contradicts the record" caught 18 of 18. In the same way, "Did the nurse say this?" scored only 0.18 for "Blood test eight o'clock", and the wording above fixed it.
 - `"noul"` is the correct spelling. It is a yes probability from 0 to 1.
 - Send all of a patient's questions in one request. An unknown key returns 422.
 - Pay-as-you-go limit: 120 requests a minute (rate limits page, 26 December).

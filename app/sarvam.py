@@ -52,32 +52,42 @@ def _post(path: str, client: httpx.Client | None = None, **kwargs) -> dict:
     raise SarvamError(problem)
 
 
+def contradiction_question(text: str) -> dict:
+    """This wording was the clear winner in tuning (README section 8)."""
+    return {
+        "type": "noul",
+        "instructions": (
+            f"The patient's record says: {text}. Does the nurse's handover contradict the record?"
+        ),
+        "criteria": {
+            "true": (
+                "The nurse denies it, says the patient has none, says it stopped, "
+                "or gives a different value or time"
+            ),
+            "false": "The nurse agrees with the record, or simply does not talk about it",
+        },
+    }
+
+
 def build_questions(facts: list[dict]) -> dict:
     """Two yes/no questions per fact: was it mentioned, was it contradicted."""
     questions = {}
     for fact in facts:
         questions[f"{fact['id']}_mentioned"] = {
             "type": "noul",
-            "instructions": f"Did the nurse say this about the patient: {fact['text']}?",
-            "criteria": {
-                "true": "The nurse states this fact, in any language or in different words",
-                "false": "The nurse does not state this fact, or says the opposite",
-            },
-        }
-        questions[f"{fact['id']}_contradicted"] = {
-            "type": "noul",
             "instructions": (
                 f"The patient's record says: {fact['text']}. "
-                "Does the nurse's handover contradict the record?"
+                "Did the nurse mention this in the handover?"
             ),
             "criteria": {
                 "true": (
-                    "The nurse denies it, says the patient has none, says it stopped, "
-                    "or gives a different value or time"
+                    "The nurse mentions it, in any language, in short or different words. "
+                    "A time without am or pm counts, such as 'eight o'clock' for 8 pm"
                 ),
-                "false": "The nurse agrees with the record, or simply does not talk about it",
+                "false": "The nurse does not talk about it, or says the opposite",
             },
         }
+        questions[f"{fact['id']}_contradicted"] = contradiction_question(fact["text"])
     return questions
 
 
@@ -113,6 +123,18 @@ def check_facts(transcript: str, facts: list[dict], client: httpx.Client | None 
         },
         "input_tokens": (data.get("usage") or {}).get("input_tokens"),
     }
+
+
+def ask_prism(state: str, questions: dict) -> dict:
+    """Free-form questions. Yes/no gives a probability, choice gives the option picked."""
+    data = _post("/v2/systemone", json={
+        "model": "sarvam-prism",
+        "state": state,
+        "questions": questions,
+    })
+    answers = data.get("answers") or {}
+    return {key: (answers.get(key) or {}).get("choice") if q["type"] == "choice"
+            else _score(answers, key) for key, q in questions.items()}
 
 
 def transcribe(audio: bytes, filename: str, mime: str, keyterms: list[str]) -> dict:

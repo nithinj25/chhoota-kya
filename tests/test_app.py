@@ -18,6 +18,26 @@ def fake_check(transcript, facts, client=None):
     return {"scores": scores, "input_tokens": 1}
 
 
+def fake_prism(state, questions):
+    """Answers for the learn step: fever is new, the blood test is done, diabetes is known."""
+    out = {}
+    for key, q in questions.items():
+        ask, kind = q["instructions"].lower(), key.split("_")[0]
+        if kind == "about":
+            entry = next((k for k, v in q["criteria"].items() if "blood" in v and "blood" in ask), None)
+            entry = entry or next((k for k, v in q["criteria"].items() if "diabetes" in v and "diabetes" in ask), None)
+            out[key] = entry or "none"
+        elif kind == "done":
+            out[key] = 0.95 if "blood" in ask else 0.02
+        elif kind == "changed":
+            out[key] = 0.02
+        elif kind == "known":
+            out[key] = 0.97 if "diabetes" in ask else 0.02
+        else:
+            out[key] = 0.95
+    return out
+
+
 def broken(*_args, **_kwargs):
     raise sarvam.SarvamError("down")
 
@@ -29,6 +49,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(sarvam, "speak", lambda text: "bXAz")
     monkeypatch.setattr(sarvam, "transcribe", broken)
     monkeypatch.setattr(sarvam, "chat_json", broken)
+    monkeypatch.setattr(sarvam, "ask_prism", fake_prism)
     speech.reminder_audio.cache_clear()
     with TestClient(main.app) as c:
         c.post("/api/session")
@@ -106,11 +127,13 @@ def test_learned_fact_is_checked_next_time(client, monkeypatch):
         {"action": "add", "fact_id": None, "text": "Fever this evening", "quote": "Fever this  evening"},
         {"action": "resolve", "fact_id": blood, "text": "Blood test done", "quote": "blood test done"},
         {"action": "add", "fact_id": None, "text": "Has a cough", "quote": "bad cough"},
+        {"action": "resolve", "fact_id": bed["facts"][2]["id"], "text": "Has diabetes", "quote": "sugar"},
+        {"action": "same", "fact_id": bed["facts"][2]["id"], "text": "Diabetes", "quote": "sugar"},
         {"action": "update", "fact_id": 9999, "text": "Drip stopped", "quote": "drip"},
     ]})
     base = f"/api/beds/{bed['id']}"
     found = client.post(base + "/suggest").json()["suggestions"]
-    assert [s["text"] for s in found] == ["Fever this evening", "Blood test done"]
+    assert [s["text"] for s in found] == ["Fever this evening", "blood test due at 8 pm"]
     found[0]["importance"] = "critical"
     bed = client.post(base + "/facts", json={"items": found}).json()["bed"]
     assert bed["colour"] == "green" and len(bed["facts"]) == 4  # today's card does not change
@@ -119,6 +142,16 @@ def test_learned_fact_is_checked_next_time(client, monkeypatch):
     assert blood not in [f["id"] for f in bed["facts"]]
     bed = say(client, "allergic, sugar, drip")
     assert bed["colour"] == "red" and bed["facts"][-1]["result"] == "MISSED"
+
+
+def test_no_suggestions_when_prism_is_down(client, monkeypatch):
+    bed = say(client, "fever this evening")
+    monkeypatch.setattr(sarvam, "chat_json", lambda *a: {"suggestions": [
+        {"action": "add", "fact_id": None, "text": "Fever", "quote": "fever this evening"}]})
+    monkeypatch.setattr(sarvam, "ask_prism", lambda s, q: dict.fromkeys(q))  # no scores
+    assert client.post(f"/api/beds/{bed['id']}/suggest").json()["suggestions"] == []
+    monkeypatch.setattr(sarvam, "ask_prism", broken)
+    assert client.post(f"/api/beds/{bed['id']}/suggest").status_code == 502
 
 
 def test_server_rejects_invented_suggestions(client):

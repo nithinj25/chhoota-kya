@@ -2,6 +2,8 @@
 
 Written by `eval/run_eval.py`. The texts were written by the builder, not taken from real handovers.
 
+The 20 kept-aside texts have been run twice, both on 26 December 2026. After the first run (13 of 13 gaps, 4 of 4 wrong facts, 0 of 63 false alarms, 1 of 80 unsure) the question wording was changed because live use showed that "eight o'clock" was not matched to 8 pm. The new wording was chosen on the tuning texts and extra time phrases, not on these 20.
+
 <!-- test -->
 ## Typed handovers (20 kept aside)
 
