@@ -2,8 +2,8 @@
 
 SAID, MISSED, UNSURE, WRONG, NOT_CHECKED = "SAID", "MISSED", "UNSURE", "WRONG", "NOT_CHECKED"
 
-# Starting guesses. Tune them on the "tune" half of the test set only.
-HIGH = 0.8
+# Chosen on the 40 "tune" handovers only (see README section 5).
+HIGH = 0.7
 LOW = 0.2
 
 

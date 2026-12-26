@@ -7,6 +7,7 @@ import time
 
 import httpx
 
+from app.decide import HIGH, LOW
 from app.sarvam import TIMEOUT_SECONDS, SarvamError, check_facts
 from app.seed import facts_for
 
@@ -71,9 +72,9 @@ def main() -> int:
     print(f"Mentioned:    lowest 'said' {low_said:.2f}, highest 'left out' {high_left:.2f}")
     print(f"Contradicted: lowest 'wrong' {low_wrong:.2f}, highest of the rest {high_ok:.2f}")
     # Same limits as section 5 of the README.
-    passed = low_said >= 0.8 and high_left <= 0.2 and low_wrong >= 0.8 and high_ok < 0.2
-    print("PASS: clear gap at the 0.8 / 0.2 limits." if passed
-          else "NOT CLEAR at the 0.8 / 0.2 limits: look at the rows above and fix the wording.")
+    passed = low_said >= HIGH and high_left <= LOW and low_wrong >= HIGH and high_ok < LOW
+    print(f"PASS: clear gap at the {HIGH} / {LOW} limits." if passed
+          else f"NOT CLEAR at the {HIGH} / {LOW} limits: look at the rows above and fix the wording.")
     return 0 if passed else 1
 
 

@@ -1,0 +1,24 @@
+# Results
+
+Written by `eval/run_eval.py`. The texts were written by the builder, not taken from real handovers.
+
+<!-- test -->
+## Typed handovers (20 kept aside)
+
+20 handovers, run 26 December 2026, limits 0.7 and 0.2.
+
+| Measure | Result |
+|---|---|
+| Gaps caught | 13 of 13 (100%) |
+| Dangerous misses (left out, called SAID) | 0 of 13 (0%) |
+| Wrong facts caught | 4 of 4 (100%) |
+| Wrong facts called SAID | 0 of 4 (0%) |
+| False alarms (said, called MISSED or WRONG) | 0 of 63 (0%) |
+| Unsure | 1 of 80 (1%) |
+| Not checked | 0 of 80 (0%) |
+| Time per handover (Prism only) | median 0.13 s, slowest 0.32 s |
+
+Every fact it did not get right:
+
+- 53, bed 4, *blood test due at 8 pm*: should be SAID, got UNSURE
+<!-- end test -->

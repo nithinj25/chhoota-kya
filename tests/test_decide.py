@@ -5,11 +5,11 @@ from app.decide import (MISSED, NOT_CHECKED, SAID, UNSURE, WRONG, card_colour, c
 
 
 @pytest.mark.parametrize("m, c, expected", [
-    (0.96, 0.01, SAID), (0.8, 0.0, SAID), (0.8, 0.199, SAID),
+    (0.96, 0.01, SAID), (0.7, 0.0, SAID), (0.7, 0.199, SAID),
     (0.03, 0.02, MISSED), (0.2, 0.0, MISSED), (0.2, 0.199, MISSED),
-    (0.0, 0.8, WRONG), (0.99, 0.8, WRONG), (0.99, 0.95, WRONG),
-    (0.799, 0.0, UNSURE), (0.201, 0.0, UNSURE), (0.5, 0.5, UNSURE),
-    (0.9, 0.2, UNSURE), (0.1, 0.2, UNSURE), (0.1, 0.799, UNSURE),
+    (0.0, 0.7, WRONG), (0.99, 0.7, WRONG), (0.99, 0.95, WRONG),
+    (0.699, 0.0, UNSURE), (0.201, 0.0, UNSURE), (0.5, 0.5, UNSURE),
+    (0.9, 0.2, UNSURE), (0.1, 0.2, UNSURE), (0.1, 0.699, UNSURE),
     (None, 0.1, NOT_CHECKED), (0.9, None, NOT_CHECKED), (None, 0.9, NOT_CHECKED),
     (None, None, NOT_CHECKED),
 ])

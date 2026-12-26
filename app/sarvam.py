@@ -1,6 +1,7 @@
 """All Sarvam API calls. The key is read from .env and never printed."""
 import json
 import os
+import time
 from pathlib import Path
 
 import httpx
@@ -11,6 +12,7 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 BASE_URL = "https://api.sarvam.ai"
 TIMEOUT_SECONDS = 20
 RETRY_STATUSES = {429, 500, 502, 503}
+RETRY_PAUSE_SECONDS = 1.0
 
 _shared = httpx.Client(timeout=TIMEOUT_SECONDS)  # reused, so calls skip the handshake
 
@@ -26,7 +28,9 @@ def _post(path: str, client: httpx.Client | None = None, **kwargs) -> dict:
         raise SarvamError("SARVAM_API_KEY is empty. Add your key to the .env file.")
 
     problem = "unknown error"
-    for _attempt in range(2):
+    for attempt in range(2):
+        if attempt:
+            time.sleep(RETRY_PAUSE_SECONDS)
         try:
             response = (client or _shared).post(
                 BASE_URL + path, headers={"api-subscription-key": key}, **kwargs
@@ -63,12 +67,15 @@ def build_questions(facts: list[dict]) -> dict:
         questions[f"{fact['id']}_contradicted"] = {
             "type": "noul",
             "instructions": (
-                "Did the nurse say something that conflicts with this fact "
-                f"about the patient: {fact['text']}?"
+                f"The patient's record says: {fact['text']}. "
+                "Does the nurse's handover contradict the record?"
             ),
             "criteria": {
-                "true": "The nurse says the opposite or gives a different value",
-                "false": "The nurse agrees with the fact or does not mention it",
+                "true": (
+                    "The nurse denies it, says the patient has none, says it stopped, "
+                    "or gives a different value or time"
+                ),
+                "false": "The nurse agrees with the record, or simply does not talk about it",
             },
         }
     return questions

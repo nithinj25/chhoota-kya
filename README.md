@@ -14,7 +14,7 @@ Built for the Sarvam Year-End Hackathon 2026 (25 to 29 December). Track: Open In
 
 Read this whole file before writing code.
 
-- **Status (26 December):** the code for Steps 1 to 6 is written and tested with a fake Sarvam. Nothing has been measured against the real APIs yet: that needs the API key and the recordings. Step 7 has not started.
+- **Status (26 December):** the code for Steps 1 to 6 is written and tested with a fake Sarvam. All four Sarvam APIs work with real calls, and the typed test set has been run (`eval/results.md`). The voice recordings are still to come. Step 7 has not started.
 - Work one step at a time. After each step, run it, show the result, and wait for a go-ahead.
 - Explain things in simple language with small examples.
 - Keep it small. Do not add anything listed under "Not building" in section 3.
@@ -126,15 +126,15 @@ SETUP      4 invented patients, each with known facts
 Plain code makes the decision, never the language model. For each fact, `m` is the "mentioned" probability and `c` is the "contradicted" probability. Check in this order:
 
 ```
-if c >= 0.8:                 WRONG
-elif m >= 0.8 and c < 0.2:   SAID
+if c >= 0.7:                 WRONG
+elif m >= 0.7 and c < 0.2:   SAID
 elif m <= 0.2 and c < 0.2:   MISSED
 else:                        UNSURE
 ```
 
 If the Prism call fails or a score is missing: **NOT_CHECKED**.
 
-The limits 0.8 and 0.2 are starting guesses. Tune them with the test set in section 10. The dangerous mistake is marking a missed fact as SAID, so when in doubt choose UNSURE.
+We started with 0.8 and 0.2. On the 40 tuning handovers, 0.7 and 0.2 gave fewer needless questions and no extra mistakes, so those are the limits now. The dangerous mistake is marking a missed fact as SAID, so when in doubt choose UNSURE.
 
 **What each result does**
 
@@ -161,7 +161,7 @@ Always show a word or icon with the colour, so it works for colour-blind users.
 
 Check only the **new clip**, not the old and new text joined together. If the nurse first says "no allergies" and then corrects it, joined text would keep looking contradictory.
 
-- A fact already SAID stays SAID, unless the new clip contradicts it (`c >= 0.8`), which makes it WRONG.
+- A fact already SAID stays SAID, unless the new clip contradicts it (`c >= 0.7`), which makes it WRONG.
 - Any other fact is updated only if the new clip makes it SAID or WRONG. Otherwise it keeps its old result.
 - The nurse can also tap "Yes, I said it" or "Noted" to clear a fact. Save that as `confirmed_by_tap`, separate from SAID, and count it as cleared for the card colour.
 
@@ -205,7 +205,7 @@ Docs index: https://docs.sarvam.ai/llms.txt
   "questions": {
     "f1_mentioned": {
       "type": "noul",
-      "instructions": "Did the nurse say that the patient is allergic to penicillin?",
+      "instructions": "Did the nurse say this about the patient: allergic to penicillin?",
       "criteria": {
         "true": "The nurse states this fact, in any language or in different words",
         "false": "The nurse does not state this fact, or says the opposite"
@@ -213,10 +213,10 @@ Docs index: https://docs.sarvam.ai/llms.txt
     },
     "f1_contradicted": {
       "type": "noul",
-      "instructions": "Did the nurse say something that conflicts with this fact: the patient is allergic to penicillin?",
+      "instructions": "The patient's record says: allergic to penicillin. Does the nurse's handover contradict the record?",
       "criteria": {
-        "true": "The nurse says the opposite or gives a different value",
-        "false": "The nurse agrees with the fact or does not mention it"
+        "true": "The nurse denies it, says the patient has none, says it stopped, or gives a different value or time",
+        "false": "The nurse agrees with the record, or simply does not talk about it"
       }
     }
   }
@@ -230,6 +230,7 @@ Response shape (made-up scores):
                "f1_contradicted": { "type": "noul", "noul": 0.02 } } }
 ```
 
+- Wording matters. Asking whether the nurse "said something that conflicts with this fact" caught 9 of 18 wrong facts in tuning, and missed plain denials like "no drug allergies". Asking whether the handover "contradicts the record" caught 18 of 18.
 - `"noul"` is the correct spelling. It is a yes probability from 0 to 1.
 - Send all of a patient's questions in one request. An unknown key returns 422.
 - Pay-as-you-go limit: 120 requests a minute (rate limits page, 26 December).
@@ -239,7 +240,7 @@ Response shape (made-up scores):
 
 - Model: `sarvam-105b-conversations`. It runs without reasoning, so it is faster.
 - Use `response_format` with `type: "json_schema"` so it returns fixed fields: `action`, `fact_id`, `text`, `quote`.
-- The docs list `json_schema` for this endpoint. **CHECK** it with a real call; if it fails, use `sarvam-105b`.
+- `json_schema` works with this model (tried 26 December).
 
 ### Bulbul v4 Flash: text to speech
 `POST /text-to-speech`, JSON. [Overview](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/overview), [voices](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices)
@@ -357,7 +358,7 @@ If possible, ask a nurse whether these look realistic.
 ## 10. Testing
 
 ### Unit tests: `decide.py`
-No network. Cover every branch, the exact limits (0.8 and 0.2), missing scores, the fix rules and every card colour.
+No network. Cover every branch, the exact limits (0.7 and 0.2), missing scores, the fix rules and every card colour.
 
 ### Test handovers: `eval/`
 Write 60 text handovers in Hindi, Kannada, English and mixed:
