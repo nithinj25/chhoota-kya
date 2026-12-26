@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chhoota Kya?</title>
+  <meta name="description" content="Brief the next nurse out loud. Hear what you left out.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='1' width='12' height='14' rx='2' fill='%23173b57'/%3E%3Cpath d='M5 5h6M5 11h6' stroke='white' stroke-width='1.6'/%3E%3Cpath d='M5 8h6' stroke='%23ff6b61' stroke-width='1.6' stroke-dasharray='1.5 1'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@400;600&family=Anek+Kannada:wght@400;600&family=Anek+Latin:wght@400;600;750&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Chhoota Kya?</h1>
+    <p>Brief the next nurse out loud. Hear what you left out.</p>
+  </header>
+  <main>
+    <nav id="ward" aria-label="Beds"></nav>
+    <p id="notice" role="alert" hidden></p>
+    <section id="sheet" aria-live="polite"><p class="quiet">Getting your ward ready.</p></section>
+  </main>
+  <footer>
+    <p><strong>Prototype.</strong> All patients are invented. Not for clinical use. Do not enter real patient details. It reminds; the nurse decides.</p>
+    <p><span id="left"></span> <button id="reset" class="link" type="button">Start the ward over</button></p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

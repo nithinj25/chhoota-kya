@@ -1,0 +1,370 @@
+"use strict";
+
+const MAX_SECONDS = 28;
+const COLOUR_WORDS = { none: "Not started", red: "Gap found", grey: "Not checked", blue: "Please confirm", yellow: "Minor gap", green: "All covered" };
+const RESULT = {
+  SAID: ["✓", "Said"],
+  MISSED: ["!", "Not mentioned"],
+  WRONG: ["≠", "Does not match what you said"],
+  UNSURE: ["?", ""],
+  NOT_CHECKED: ["–", "Could not be checked"],
+};
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+
+let beds = [], left = 0, currentId = null, busy = "";
+let recorder = null, tick = null;
+const extra = {};        // per bed: { reminder, audio, seconds, suggestions, showRecord, draft }
+const voice = new Audio();
+
+const $ = (id) => document.getElementById(id);
+const current = () => beds.find((b) => b.id === currentId);
+const ex = (id = currentId) => (extra[id] ??= {});
+
+/** Build an element. Text always goes in as text, never as HTML. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+async function api(path, options = {}) {
+  let response;
+  try {
+    response = await fetch("/api/" + path, options);
+  } catch {
+    throw new Error("No connection to the server. Check your internet and try again.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Please try again.");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+const post = (path, body) => api(path, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}),
+});
+
+function notify(message) {
+  $("notice").textContent = message || "";
+  $("notice").hidden = !message;
+}
+
+function keep(bed) {
+  beds = beds.map((b) => (b.id === bed.id ? bed : b));
+}
+
+/** Run one action at a time, showing `label` while it works. */
+async function run(label, action) {
+  if (busy) return;
+  busy = label;
+  notify("");
+  render();
+  try {
+    await action();
+  } catch (error) {
+    notify(error.message);
+    if (error.status === 401) await start();
+  } finally {
+    busy = "";
+    render();
+  }
+}
+
+/* Checking */
+
+function unlockVoice() {
+  // Phones only allow sound that starts from a tap, so start a silent one now.
+  voice.src = SILENCE;
+  voice.play().catch(() => {});
+}
+
+async function checkClip(form) {
+  const id = currentId, started = performance.now();
+  const data = await api(`beds/${id}/clip`, { method: "POST", body: form });
+  Object.assign(ex(id), { seconds: (performance.now() - started) / 1000, suggestions: null, draft: "" });
+  left -= 1;
+  keep(data.bed);
+  remind(id);
+}
+
+/** Runs on its own, so the card never waits for the voice. */
+async function remind(id) {
+  Object.assign(ex(id), { reminder: null, audio: null });
+  if (beds.find((b) => b.id === id)?.colour !== "red") return;
+  try {
+    const { text, audio } = await api(`beds/${id}/speech`);
+    Object.assign(ex(id), { reminder: text, audio });
+    if (id === currentId) {
+      render();
+      playReminder();
+    }
+  } catch { /* the gaps are already on screen */ }
+}
+
+function playReminder() {
+  if (!ex().audio || recorder) return;
+  voice.src = "data:audio/mpeg;base64," + ex().audio;
+  voice.play().catch(() => {});
+}
+
+function sendTyped() {
+  const text = (ex().draft || "").trim();
+  if (!text) return notify("Type the handover first.");
+  unlockVoice();
+  const form = new FormData();
+  form.append("text", text);
+  run("Checking what was said", () => checkClip(form));
+}
+
+const recheck = (clip, text) => run("Checking again", async () => {
+  const id = currentId;
+  const data = await post(`beds/${id}/clips/${clip.id}/recheck`, { text });
+  left -= 1;
+  ex(id).suggestions = null;
+  keep(data.bed);
+  remind(id);
+});
+
+const confirmFact = (fact) => run("Saving", async () => {
+  const id = currentId;
+  keep((await post(`beds/${id}/confirm`, { fact_id: fact.id })).bed);
+  Object.assign(ex(id), { reminder: null, audio: null });
+  voice.pause();
+});
+
+/* Recording */
+
+async function startRecording() {
+  if (busy || recorder) return;
+  notify("");
+  voice.pause();
+  const typeInstead = "Type the handover in the box instead.";
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    return notify("This browser cannot record here. " + typeInstead);
+  }
+  busy = "Waiting for the microphone";
+  render();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    busy = "";
+    render();
+    return notify("The microphone is blocked or missing. " + typeInstead);
+  }
+  busy = "";
+  const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t));
+  const chunks = [];
+  recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+  recorder.onstop = () => {
+    const type = recorder.mimeType || mimeType || "audio/webm";
+    clearInterval(tick);
+    stream.getTracks().forEach((track) => track.stop());
+    recorder = null;
+    const form = new FormData();
+    form.append("audio", new Blob(chunks, { type }), "clip");
+    run("Listening back and checking", () => checkClip(form));
+  };
+  recorder.start();
+  const began = performance.now();
+  render();
+  tick = setInterval(() => {
+    const seconds = (performance.now() - began) / 1000;
+    const bar = document.querySelector(".bar i");
+    if (bar) bar.style.width = Math.min(100, (seconds / MAX_SECONDS) * 100) + "%";
+    if (seconds >= MAX_SECONDS) stopRecording();
+  }, 200);
+}
+
+function stopRecording() {
+  if (recorder?.state !== "recording") return;
+  unlockVoice();
+  recorder.stop();
+}
+
+/* Learning new facts */
+
+const findNew = () => run("Looking for anything new", async () => {
+  const id = currentId;
+  const { suggestions } = await post(`beds/${id}/suggest`);
+  left -= 1;
+  ex(id).suggestions = suggestions.map((s) => ({ ...s, chosen: false, critical: false }));
+});
+
+const saveNew = () => run("Saving", async () => {
+  const id = currentId;
+  const items = ex(id).suggestions.filter((s) => s.chosen).map((s) => ({
+    action: s.action, fact_id: s.fact_id, text: s.text, quote: s.quote,
+    importance: s.critical ? "critical" : "normal",
+  }));
+  keep((await post(`beds/${id}/facts`, { items })).bed);
+  ex(id).suggestions = null;
+});
+
+const nextHandover = () => run("Starting the next handover", async () => {
+  const id = currentId;
+  keep((await post(`beds/${id}/next`)).bed);
+  extra[id] = {};
+});
+
+/* Drawing */
+
+function drawWard() {
+  $("ward").replaceChildren(...beds.map((b) => el("button", {
+    type: "button", className: `bed ${b.colour}`, disabled: Boolean(busy || recorder),
+    "aria-current": String(b.id === currentId),
+    onclick: () => { currentId = b.id; voice.pause(); notify(""); render(); },
+  }, el("small", {}, `Bed ${b.bed}`), b.name, el("small", {}, COLOUR_WORDS[b.colour]))));
+}
+
+function drawFact(f) {
+  const isGap = (f.result === "MISSED" || f.result === "WRONG") && !f.confirmed;
+  let [mark, why] = RESULT[f.result] || ["", "Will be checked next time"];
+  if (f.result === "UNSURE") why = `Did you mention this?`;
+  if (f.confirmed) [mark, why] = ["✓", "Confirmed by tap"];
+  let action = null;
+  if (!f.confirmed && isGap) action = "Noted";
+  if (!f.confirmed && f.result === "UNSURE") action = "Yes, I said it";
+  return el("li", { className: `fact ${f.result || ""} ${f.importance} ${isGap ? "open" : ""}` },
+    el("span", { className: "mark", "aria-hidden": "true" }, mark),
+    el("span", { className: "what" }, f.spoken),
+    el("span", { className: "why" }, why + (f.importance === "critical" ? " (critical)" : "")),
+    action && el("button", { type: "button", disabled: Boolean(busy || recorder), "aria-label": `${action}: ${f.spoken}`, onclick: () => confirmFact(f) }, action));
+}
+
+function drawFacts(b) {
+  if (!b.clips.length) {
+    const shown = ex().showRecord;
+    return [
+      el("h3", {}, `${b.facts.length} things are on record`),
+      el("p", { className: "quiet" }, "They stay covered until you have talked, so you brief from memory."),
+      shown && el("ul", { className: "facts" }, b.facts.map((f) => el("li", { className: "fact" },
+        el("span"), el("span", { className: "what" }, f.spoken),
+        el("span", { className: "why" }, f.importance === "critical" ? "Critical" : "Normal")))),
+      el("button", { type: "button", className: "link", onclick: () => { ex().showRecord = !shown; render(); } },
+        shown ? "Cover the record" : "Show the record now"),
+    ];
+  }
+  const order = (f) => (f.confirmed || f.result === "SAID" ? 2 : f.importance === "critical" ? 0 : 1);
+  return [
+    el("h3", {}, "What the record says"),
+    el("ul", { className: "facts" }, [...b.facts].sort((x, y) => order(x) - order(y)).map(drawFact)),
+    ex().seconds && el("p", { className: "hint" }, `Checked in ${ex().seconds.toFixed(1)} seconds.`),
+  ];
+}
+
+function drawTalk(b) {
+  const again = b.clips.length > 0, off = Boolean(busy);
+  const draft = el("textarea", {
+    id: "typed", value: ex().draft || "", maxLength: 1500, disabled: off || Boolean(recorder),
+    placeholder: again ? "Add what was missed" : "Ramesh, sugar patient, drip nadeetide...",
+    oninput: (event) => { ex().draft = event.target.value; },
+  });
+  return [
+    el("button", {
+      type: "button", id: "record", className: `main ${recorder ? "on" : ""}`, disabled: off,
+      onclick: recorder ? stopRecording : startRecording,
+    }, busy || (recorder ? "Done" : again ? "Add what was missed" : "Start talking")),
+    recorder && el("div", { className: "bar" }, el("i")),
+    el("p", { className: "hint" }, recorder
+      ? `Listening. It stops by itself after ${MAX_SECONDS} seconds.`
+      : "Kannada, Hindi and English, mixed as you like."),
+    el("label", { htmlFor: "typed" }, "Or type it"),
+    draft,
+    el("div", { className: "row" }, el("button", { type: "button", disabled: off || Boolean(recorder), onclick: sendTyped }, "Check typed handover")),
+  ];
+}
+
+function drawClips(b) {
+  if (!b.clips.length) return null;
+  const locked = Boolean(busy || recorder);
+  return el("div", { className: "block" }, el("h3", {}, "What was heard"), b.clips.map((c) => {
+    if (ex().editing === c.id) {
+      const box = el("textarea", { value: c.transcript, maxLength: 1500, "aria-label": "Correct the text" });
+      return el("div", { className: "clip" }, box, el("div", { className: "row" },
+        el("button", { type: "button", className: "main", disabled: locked, onclick: () => {
+          const text = box.value.trim();
+          if (!text) return notify("The text cannot be empty.");
+          ex().editing = null;
+          recheck(c, text);
+        } }, "Check corrected text"),
+        el("button", { type: "button", onclick: () => { ex().editing = null; render(); } }, "Cancel")));
+    }
+    return el("div", { className: "clip" }, el("blockquote", {}, c.transcript),
+      c.unchecked && el("p", { className: "quiet" }, "This part was not checked."),
+      el("div", { className: "row" },
+        c.unchecked && el("button", { type: "button", className: "main", disabled: locked, onclick: () => recheck(c, null) }, "Retry the check"),
+        el("button", { type: "button", className: "link", disabled: locked, onclick: () => { ex().editing = c.id; render(); } }, "Correct the text")));
+  }));
+}
+
+function drawLearn(b) {
+  if (!b.clips.length) return null;
+  const locked = Boolean(busy || recorder), list = ex().suggestions;
+  const verbs = { add: "New", update: "Changed", resolve: "Finished" };
+  const parts = [el("h3", {}, "For the next handover")];
+  if (b.upcoming.length) parts.push(el("p", {}, "Saved: " + b.upcoming.map((f) => f.text).join("; ") + "."));
+  if (!list) {
+    parts.push(el("div", { className: "row" }, el("button", { type: "button", disabled: locked, onclick: findNew }, "Find new facts")));
+  } else if (!list.length) {
+    parts.push(el("p", { className: "quiet" }, "Nothing new was found in this handover."));
+  } else {
+    const save = el("button", { type: "button", className: "main", disabled: locked || !list.some((s) => s.chosen), onclick: saveNew }, "Save chosen facts");
+    parts.push(...list.map((s) => el("div", { className: "suggestion" },
+      el("p", {}, el("strong", {}, `${verbs[s.action]}: `), s.text),
+      s.action === "update" && el("p", { className: "quiet" }, `Replaces: ${s.replaces}`),
+      el("p", { className: "quiet" }, `You said: “${s.quote}”`),
+      el("label", {}, el("input", { type: "checkbox", checked: s.chosen, onchange: (e) => { s.chosen = e.target.checked; save.disabled = !list.some((x) => x.chosen); } }), "Save this"),
+      s.action !== "resolve" && el("label", {}, el("input", { type: "checkbox", checked: s.critical, onchange: (e) => { s.critical = e.target.checked; } }), "Critical"))),
+      el("div", { className: "row" }, save));
+  }
+  parts.push(el("div", { className: "row" }, el("button", { type: "button", className: "link", disabled: locked, onclick: nextHandover }, "Start the next handover for this bed")));
+  return el("div", { className: "block" }, parts);
+}
+
+function render() {
+  drawWard();
+  const b = current();
+  if (!b) return;
+  const { reminder, audio } = ex();
+  $("sheet").replaceChildren(
+    el("div", { className: "top" }, el("h2", {}, `${b.name}, ${b.age}`),
+      el("p", { className: "quiet" }, `Bed ${b.bed}, handover ${b.handover}`)),
+    ...(reminder ? [el("div", { className: "say" }, el("p", {}, reminder),
+      audio && el("button", { type: "button", onclick: playReminder }, "Play again"))] : []),
+    el("div", { className: "columns" },
+      el("div", {}, drawFacts(b)),
+      el("div", {}, drawTalk(b), drawClips(b), drawLearn(b))));
+  $("left").textContent = `${Math.max(0, left)} checks left.`;
+  $("reset").disabled = Boolean(busy || recorder);
+}
+
+function load(data) {
+  beds = data.beds;
+  left = data.checks_left;
+  if (!current()) currentId = beds[beds.length - 1].id;
+}
+
+async function start() {
+  try {
+    load(await api("ward").catch((error) => {
+      if (error.status === 401) return api("session", { method: "POST" });
+      throw error;
+    }));
+    render();
+  } catch (error) {
+    notify(error.message);
+    $("sheet").replaceChildren(el("button", { type: "button", onclick: start }, "Try again"));
+  }
+}
+
+$("reset").addEventListener("click", () => run("Starting over", async () => load(await post("reset"))));
+start();

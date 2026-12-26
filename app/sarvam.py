@@ -1,4 +1,5 @@
 """All Sarvam API calls. The key is read from .env and never printed."""
+import json
 import os
 from pathlib import Path
 
@@ -11,6 +12,8 @@ BASE_URL = "https://api.sarvam.ai"
 TIMEOUT_SECONDS = 20
 RETRY_STATUSES = {429, 500, 502, 503}
 
+_shared = httpx.Client(timeout=TIMEOUT_SECONDS)  # reused, so calls skip the handshake
+
 
 class SarvamError(Exception):
     """A Sarvam call failed. Callers must treat the result as unknown."""
@@ -22,29 +25,26 @@ def _post(path: str, client: httpx.Client | None = None, **kwargs) -> dict:
     if not key:
         raise SarvamError("SARVAM_API_KEY is empty. Add your key to the .env file.")
 
-    own_client = client is None
-    client = client or httpx.Client(timeout=TIMEOUT_SECONDS)
     problem = "unknown error"
-    try:
-        for _attempt in range(2):
+    for _attempt in range(2):
+        try:
+            response = (client or _shared).post(
+                BASE_URL + path, headers={"api-subscription-key": key}, **kwargs
+            )
+        except httpx.TransportError as error:
+            problem = f"network problem ({type(error).__name__})"
+            continue
+        if response.status_code == 200:
             try:
-                response = client.post(
-                    BASE_URL + path, headers={"api-subscription-key": key}, **kwargs
-                )
-            except httpx.TransportError as error:
-                problem = f"network problem ({type(error).__name__})"
-                continue
-            if response.status_code == 200:
-                try:
-                    return response.json()
-                except ValueError:
-                    raise SarvamError("Sarvam returned something that is not JSON")
-            problem = f"HTTP {response.status_code}: {response.text[:300]}"
-            if response.status_code not in RETRY_STATUSES:
-                break
-    finally:
-        if own_client:
-            client.close()
+                data = response.json()
+            except ValueError:
+                data = None
+            if isinstance(data, dict):
+                return data
+            raise SarvamError("Sarvam returned something that is not a JSON object")
+        problem = f"HTTP {response.status_code}: {response.text[:300]}"
+        if response.status_code not in RETRY_STATUSES:
+            break
     raise SarvamError(problem)
 
 
@@ -106,3 +106,46 @@ def check_facts(transcript: str, facts: list[dict], client: httpx.Client | None 
         },
         "input_tokens": (data.get("usage") or {}).get("input_tokens"),
     }
+
+
+def transcribe(audio: bytes, filename: str, mime: str, keyterms: list[str]) -> dict:
+    """Saaras: speech to text. Returns {"transcript", "language"}."""
+    form = {"model": "saaras:v4", "mode": "codemix", "language_code": "unknown"}
+    if keyterms:
+        form["keyterms"] = json.dumps(keyterms, ensure_ascii=False)
+    data = _post("/speech-to-text", files={"file": (filename, audio, mime)}, data=form)
+    return {"transcript": (data.get("transcript") or "").strip(),
+            "language": data.get("language_code")}
+
+
+def speak(text: str) -> str:
+    """Bulbul: text to speech. Returns base64 mp3."""
+    data = _post("/text-to-speech", json={
+        "model": "bulbul:v4-flash",
+        "text": text,
+        "language_code": "en-IN",
+        "speaker": "simran_en_customer",
+        "output_audio_codec": "mp3",
+    })
+    audios = data.get("audios")
+    if not audios:
+        raise SarvamError("Bulbul returned no audio")
+    return "".join(audios)
+
+
+def chat_json(system: str, user: str, name: str, schema: dict) -> dict:
+    """Sarvam 105B with a fixed answer shape."""
+    data = _post("/v1/chat/completions", json={
+        "model": "sarvam-105b-conversations",
+        "temperature": 0.1,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_schema",
+                            "json_schema": {"name": name, "schema": schema, "strict": True}},
+    })
+    try:
+        answer = json.loads(data["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise SarvamError("105B did not return the expected JSON")
+    if not isinstance(answer, dict):
+        raise SarvamError("105B did not return a JSON object")
+    return answer

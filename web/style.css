@@ -1,0 +1,94 @@
+:root {
+  --floor: #d5e3e8;
+  --sheet: #ffffff;
+  --ink: #173b57;
+  --soft: #4d6678;
+  --line: #b4c8d1;
+  --red: #b91f2b;
+  --yellow: #f5c02c;
+  --green: #1c7a4c;
+  --blue: #2559b3;
+  --grey: #6a7780;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0 auto; padding: 1.25rem 1rem 2rem; max-width: 62rem;
+  background: var(--floor); color: var(--ink);
+  font: 400 1.0625rem/1.45 "Anek Latin", "Anek Kannada", "Anek Devanagari", "Noto Sans Kannada", system-ui, sans-serif;
+}
+h1, h2, h3, p, ul { margin: 0; }
+h1 { font-size: 2rem; font-weight: 750; line-height: 1; letter-spacing: -.02em; }
+header p { margin-top: .35rem; color: var(--soft); }
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; min-height: 2.75rem; padding: .4rem 1rem; border-radius: .5rem; border: 1.5px solid var(--ink); background: var(--sheet); font-weight: 600; }
+button.main { background: var(--ink); color: #fff; }
+button.link { border: 0; background: none; padding: .4rem 0; text-decoration: underline; text-underline-offset: .2em; font-weight: 400; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+/* The ward from above: beds with their heads against the wall. */
+#ward { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; margin: 1.25rem 0 0; padding: 0 .5rem 1.25rem; border-top: .5rem solid var(--ink); }
+.bed { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .1rem; min-height: 9.5rem; padding: 3.1rem .25rem .7rem; position: relative; border: 2px solid var(--line); border-top: 0; border-radius: 0 0 .9rem .9rem; background: #f3f8fa; line-height: 1.2; }
+.bed::before { content: ""; position: absolute; top: .55rem; left: 18%; right: 18%; height: 1.9rem; border-radius: .55rem; background: var(--sheet); border: 2px solid var(--line); }
+.bed small { font-weight: 400; font-size: .875rem; }
+.bed[aria-current="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+.bed.red { background: var(--red); color: #fff; }
+.bed.green { background: var(--green); color: #fff; }
+.bed.blue { background: var(--blue); color: #fff; }
+.bed.grey { background: var(--grey); color: #fff; }
+.bed.yellow { background: var(--yellow); }
+
+#notice { margin-bottom: 1rem; padding: .75rem 1rem; background: var(--ink); color: #fff; border-radius: .5rem; }
+#sheet { background: var(--sheet); padding: 1.25rem; border-radius: .25rem; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
+h2 { font-size: 1.6rem; font-weight: 750; line-height: 1.15; }
+h3 { font-size: 1.0625rem; font-weight: 600; }
+.quiet { color: var(--soft); }
+.columns { display: grid; gap: 1.75rem; margin-top: 1rem; }
+
+.facts { list-style: none; padding: 0; }
+.fact { padding: .7rem 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1.5rem 1fr auto; gap: .1rem .6rem; align-items: center; }
+.fact .mark { font-weight: 750; font-size: 1.2rem; text-align: center; }
+.fact .what { font-weight: 600; }
+.fact .what::first-letter { text-transform: uppercase; }
+.fact .why { grid-column: 2; font-size: .9375rem; color: var(--soft); }
+.fact button { grid-column: 3; grid-row: 1 / span 2; }
+.fact.SAID .mark { color: var(--green); }
+.fact.UNSURE .mark { color: var(--blue); }
+.fact.NOT_CHECKED .mark { color: var(--grey); }
+/* What was left out is a hole in the sheet. */
+.fact.open { margin: .5rem 0; padding: .9rem .75rem; border: 2.5px dashed var(--yellow); background: var(--floor); border-radius: .4rem; }
+.fact.open.critical { border-color: var(--red); }
+.fact.open.critical .what { font-size: 1.3rem; font-weight: 750; line-height: 1.2; }
+.fact.open.critical .mark, .fact.open.critical .why { color: var(--red); }
+.fact.open.critical .why { font-weight: 600; }
+
+.say { margin: 1rem 0 0; padding: .8rem 1rem; background: var(--red); color: #fff; border-radius: .5rem; display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+.say button { color: var(--red); border-color: #fff; flex: none; }
+#record { width: 100%; min-height: 4.5rem; font-size: 1.25rem; border-radius: 2.25rem; }
+#record.on { background: var(--red); border-color: var(--red); }
+.bar { height: .4rem; margin-top: .6rem; background: var(--floor); border-radius: .2rem; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--red); }
+.hint { margin-top: .5rem; font-size: .9375rem; color: var(--soft); }
+textarea { width: 100%; min-height: 5rem; padding: .6rem .75rem; border: 1.5px solid var(--soft); border-radius: .5rem; background: #fff; resize: vertical; }
+label { display: block; margin: 1.1rem 0 .3rem; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .6rem; }
+.clip { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.clip blockquote { margin: 0; }
+.block { margin-top: 1.5rem; }
+.suggestion { padding: .8rem 0; border-bottom: 1px solid var(--line); }
+.suggestion label { display: inline-flex; align-items: center; gap: .5rem; margin: .35rem 1.25rem 0 0; min-height: 2rem; font-weight: 400; }
+.suggestion input { width: 1.2rem; height: 1.2rem; accent-color: var(--ink); }
+footer { margin-top: 1.25rem; font-size: .9375rem; color: var(--soft); }
+
+@media (min-width: 50rem) {
+  #sheet { padding: 1.75rem 2rem; }
+  .columns { grid-template-columns: 1.15fr 1fr; gap: 3rem; }
+  .bed { min-height: 11rem; }
+}
+@media (max-width: 30rem) {
+  #ward { gap: .4rem; padding-inline: 0; }
+  .bed { font-size: .9375rem; }
+  .bed small { font-size: .8125rem; }
+}

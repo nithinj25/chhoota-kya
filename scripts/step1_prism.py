@@ -8,13 +8,9 @@ import time
 import httpx
 
 from app.sarvam import TIMEOUT_SECONDS, SarvamError, check_facts
+from app.seed import facts_for
 
-FACTS = [
-    {"id": "f1", "text": "allergic to penicillin"},
-    {"id": "f2", "text": "blood test due at 8 pm"},
-    {"id": "f3", "text": "has diabetes"},
-    {"id": "f4", "text": "IV drip is running"},
-]
+FACTS = facts_for(4)
 
 # The truth for f1..f4, written by hand: S = said, L = left out, W = said wrongly.
 # Kannada words use Kannada script in one example because Saaras "codemix" does too.

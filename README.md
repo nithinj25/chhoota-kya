@@ -14,7 +14,7 @@ Built for the Sarvam Year-End Hackathon 2026 (25 to 29 December). Track: Open In
 
 Read this whole file before writing code.
 
-- **Status:** nothing is built yet. Start at Step 1 in section 11.
+- **Status (26 December):** the code for Steps 1 to 6 is written and tested with a fake Sarvam. Nothing has been measured against the real APIs yet: that needs the API key and the recordings. Step 7 has not started.
 - Work one step at a time. After each step, run it, show the result, and wait for a go-ahead.
 - Explain things in simple language with small examples.
 - Keep it small. Do not add anything listed under "Not building" in section 3.
@@ -232,14 +232,14 @@ Response shape (made-up scores):
 
 - `"noul"` is the correct spelling. It is a yes probability from 0 to 1.
 - Send all of a patient's questions in one request. An unknown key returns 422.
-- **CHECK** the pay-as-you-go rate limit in the dashboard. We noted 120 requests a minute.
+- Pay-as-you-go limit: 120 requests a minute (rate limits page, 26 December).
 
 ### Sarvam 105B: suggesting new facts
 `POST /v1/chat/completions`, OpenAI style. [Docs](https://docs.sarvam.ai/api-reference/chat/chat-completions-v1)
 
 - Model: `sarvam-105b-conversations`. It runs without reasoning, so it is faster.
 - Use `response_format` with `type: "json_schema"` so it returns fixed fields: `action`, `fact_id`, `text`, `quote`.
-- **CHECK** that `json_schema` works with this model. If it does not, use `sarvam-105b`.
+- The docs list `json_schema` for this endpoint. **CHECK** it with a real call; if it fails, use `sarvam-105b`.
 
 ### Bulbul v4 Flash: text to speech
 `POST /text-to-speech`, JSON. [Overview](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/overview), [voices](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices)
@@ -248,7 +248,7 @@ Response shape (made-up scores):
 - `text`, `speaker`, `output_audio_codec` (`mp3` or `wav`).
 - `speaker` example: `simran_en_customer` (Indian English).
 - Response: `audios`, a list of base64 strings.
-- **CHECK** the language field. The overview uses `language_code`, but other Sarvam pages use `target_language_code`.
+- The language field is `language_code` (API reference, 26 December).
 - **CHECK** the voices page for Hindi and Kannada speaker IDs.
 
 The spoken sentence comes from a fixed template in our code, not from 105B. Start with English. Get a native speaker to check any Hindi or Kannada template.
@@ -284,11 +284,17 @@ chhoota-kya/
   web/
     index.html  app.js  style.css
   tests/
-    test_decide.py
+    test_decide.py      every rule and limit
+    test_app.py         the whole flow with a fake Sarvam
+  scripts/
+    step1_prism.py      does Prism separate said from left out?
+    step2_speech.py     do keyterms help Saaras?
+  recordings/           your voice clips (not committed) and what to say
   eval/
-    handovers.jsonl
+    handovers.jsonl     60 typed handovers
+    voice.csv           answers for the voice clips
     run_eval.py
-    results.md
+    results.md          written by run_eval.py
 ```
 
 ### Tables
@@ -303,6 +309,8 @@ chhoota-kya/
 
 `category`: allergy, condition, medicine, task or observation.
 
+Each patient also has a `handover` number, each clip records which handover it belongs to, and each fact has a first and last handover. That is how a fact learned today is checked next time without changing today's card. A `daily_usage` table holds the site-wide limit.
+
 ### Routes
 
 | Route | Does |
@@ -314,11 +322,13 @@ chhoota-kya/
 | `GET /api/beds/{id}/speech` | Returns audio for the critical gaps |
 | `POST /api/beds/{id}/suggest` | Returns suggested new facts |
 | `POST /api/beds/{id}/facts` | Saves the suggestions the nurse confirmed |
+| `POST /api/beds/{id}/clips/{clip_id}/recheck` | Retries a failed check, or checks corrected text |
+| `POST /api/beds/{id}/next` | Starts the next handover for this bed |
 | `POST /api/reset` | Restores the original ward |
 
 ### Important details
 - **Every visitor gets their own ward**, so two judges do not change each other's cards.
-- **Protect the credits:** limit each session to 40 checks and add a daily limit for the whole site.
+- **Protect the credits:** limit each session to 40 checks and the whole site to 1,000 paid calls a day (`DAILY_CALLS`).
 - **Do not store audio.** Send it to Sarvam, keep the text, drop the audio.
 - The microphone needs HTTPS, except on localhost.
 - Show the result cards as soon as they are ready. Do not wait for the voice.
@@ -410,6 +420,15 @@ uvicorn app.main:app --reload
 ```
 
 Add your Sarvam key to `.env`, then open http://localhost:8000.
+
+```bash
+python -m pytest                 # no network, no credits
+python -m scripts.step1_prism    # 5 typed handovers
+python -m scripts.step2_speech   # your clips, with and without keyterms
+python -m eval.run_eval tune     # 40 texts, to choose the limits
+python -m eval.run_eval test     # 20 kept aside, writes eval/results.md
+python -m eval.run_eval voice    # your clips, writes eval/results.md
+```
 
 ## 13. Budget
 
