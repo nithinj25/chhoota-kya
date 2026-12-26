@@ -2,8 +2,9 @@
 import logging
 import os
 import sqlite3
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -17,6 +18,7 @@ from app.decide import decide
 
 log = logging.getLogger("uvicorn.error")
 SESSION_CHECKS = 40
+SESSION_SPEECH = 60
 DAILY_CALLS = int(os.environ.get("DAILY_CALLS") or 1000)
 MAX_AUDIO_BYTES = 4_000_000
 MAX_TEXT = 1500
@@ -24,9 +26,16 @@ AUDIO_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "au
                "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3"}
 
 
+def count_call():
+    """Every request to Sarvam passes here, retries included."""
+    if not db.use_daily(DAILY_CALLS):
+        raise sarvam.SarvamError("the daily limit for the whole site is used up")
+
+
 @asynccontextmanager
 async def lifespan(_app):
     db.init()
+    sarvam.before_call = count_call
     yield
 
 
@@ -39,12 +48,29 @@ def ward_changed(_request, _error):
     return JSONResponse({"detail": "The ward changed while this was running. Please try again."}, 409)
 
 
-@app.middleware("http")
-async def limit_upload(request: Request, call_next):
-    size = request.headers.get("content-length", "0")
-    if size.isdigit() and int(size) > MAX_AUDIO_BYTES + 100_000:
-        return JSONResponse({"detail": "That recording is too large."}, 413)
-    return await call_next(request)
+class LimitBody:
+    """Counts bytes as they arrive, because a client can leave out Content-Length."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        total = 0
+
+        async def counted():
+            nonlocal total
+            message = await receive()
+            total += len(message.get("body", b""))
+            if total > MAX_AUDIO_BYTES + 100_000:
+                raise HTTPException(413, "That recording is too large.")
+            return message
+
+        await self.app(scope, counted, send)
+
+
+app.add_middleware(LimitBody)
 
 
 def current_session(ward: Annotated[str | None, Cookie()] = None) -> str:
@@ -64,14 +90,28 @@ def get_bed(session, bed_id) -> dict:
 
 
 def spend_check(session):
+    if not db.daily_left(DAILY_CALLS):
+        raise HTTPException(429, "The demo has reached its limit for today. Please come back tomorrow.")
     if not db.use_check(session, SESSION_CHECKS):
         raise HTTPException(429, f"This demo allows {SESSION_CHECKS} checks per visitor. You have used them all.")
-    spend_call()
 
 
-def spend_call():
-    if not db.use_daily(DAILY_CALLS):
-        raise HTTPException(429, "The demo has reached its limit for today. Please come back tomorrow.")
+_running: set[str] = set()
+_running_lock = threading.Lock()
+
+
+@contextmanager
+def one_at_a_time(session):
+    """One check per visitor, so two answers cannot overwrite each other."""
+    with _running_lock:
+        if session in _running:
+            raise HTTPException(409, "Another check is still running. Wait for it to finish.")
+        _running.add(session)
+    try:
+        yield
+    finally:
+        with _running_lock:
+            _running.discard(session)
 
 
 def run_check(transcript, facts) -> dict:
@@ -113,36 +153,37 @@ def get_ward(session: Session):
 @app.post("/api/beds/{bed_id}/clip")
 def add_clip(bed_id: int, session: Session, audio: UploadFile | None = None,
              text: Annotated[str | None, Form()] = None):
-    b = get_bed(session, bed_id)
-    typed = clean_text(text)
-    if audio is None and not typed:
-        raise HTTPException(422, "Say or type something first.")
-    language, source, transcript = None, "typed", typed
-    if audio is not None:
-        mime = (audio.content_type or "").split(";")[0].strip().lower().replace("video/", "audio/")
-        if mime not in AUDIO_TYPES:
-            raise HTTPException(415, "This audio format is not supported. Please type instead.")
-        sound = audio.file.read(MAX_AUDIO_BYTES + 1)
-        if len(sound) > MAX_AUDIO_BYTES:
-            raise HTTPException(413, "That recording is too large.")
-        if not sound:
-            raise HTTPException(422, "The recording was empty. Please try again.")
-    spend_check(session)
+    with one_at_a_time(session):
+        b = get_bed(session, bed_id)
+        typed = clean_text(text)
+        if audio is None and not typed:
+            raise HTTPException(422, "Say or type something first.")
+        language, source, transcript = None, "typed", typed
+        if audio is not None:
+            mime = (audio.content_type or "").split(";")[0].strip().lower().replace("video/", "audio/")
+            if mime not in AUDIO_TYPES:
+                raise HTTPException(415, "This audio format is not supported. Please type instead.")
+            sound = audio.file.read(MAX_AUDIO_BYTES + 1)
+            if len(sound) > MAX_AUDIO_BYTES:
+                raise HTTPException(413, "That recording is too large.")
+            if not sound:
+                raise HTTPException(422, "The recording was empty. Please try again.")
+        spend_check(session)
 
-    started = time.perf_counter()
-    if audio is not None:
-        try:
-            heard = sarvam.transcribe(sound, f"clip.{AUDIO_TYPES[mime]}", mime, db.bed_keyterms(b))
-        except sarvam.SarvamError as error:
-            log.warning("Saaras failed: %s", error)
-            raise HTTPException(502, "Could not turn the recording into text. Record again, or type it.")
-        transcript, language, source = heard["transcript"], heard["language"], "voice"
-        if not transcript:
-            raise HTTPException(422, "No words were heard. Record again, or type it.")
-    results = run_check(transcript, b["facts"])
-    db.add_clip(b, transcript, language, source, results)
-    return {"bed": get_bed(session, bed_id), "transcript": transcript,
-            "seconds": round(time.perf_counter() - started, 2)}
+        started = time.perf_counter()
+        if audio is not None:
+            try:
+                heard = sarvam.transcribe(sound, f"clip.{AUDIO_TYPES[mime]}", mime, db.bed_keyterms(b))
+            except sarvam.SarvamError as error:
+                log.warning("Saaras failed: %s", error)
+                raise HTTPException(502, "Could not turn the recording into text. Record again, or type it.")
+            transcript, language, source = heard["transcript"], heard["language"], "voice"
+            if not transcript:
+                raise HTTPException(422, "No words were heard. Record again, or type it.")
+        results = run_check(transcript, b["facts"])
+        db.add_clip(b, transcript, language, source, results)
+        return {"bed": get_bed(session, bed_id), "transcript": transcript,
+                "seconds": round(time.perf_counter() - started, 2)}
 
 
 class Recheck(BaseModel):
@@ -152,15 +193,16 @@ class Recheck(BaseModel):
 @app.post("/api/beds/{bed_id}/clips/{clip_id}/recheck")
 def recheck(bed_id: int, clip_id: int, body: Recheck, session: Session):
     """Retry a failed check, or check again after the nurse corrects the text."""
-    b = get_bed(session, bed_id)
-    clip = next((c for c in b["clips"] if c["id"] == clip_id), None)
-    if clip is None:
-        raise HTTPException(404, "That recording is not part of this handover.")
-    transcript = clean_text(body.text) or clip["transcript"]
-    spend_check(session)
-    results = run_check(transcript, b["facts"])
-    db.recheck_clip(clip_id, transcript, transcript != clip["transcript"], results)
-    return {"bed": get_bed(session, bed_id)}
+    with one_at_a_time(session):
+        b = get_bed(session, bed_id)
+        clip = next((c for c in b["clips"] if c["id"] == clip_id), None)
+        if clip is None:
+            raise HTTPException(404, "That recording is not part of this handover.")
+        transcript = clean_text(body.text) or clip["transcript"]
+        spend_check(session)
+        results = run_check(transcript, b["facts"])
+        db.recheck_clip(b, clip_id, transcript, transcript != clip["transcript"], results)
+        return {"bed": get_bed(session, bed_id)}
 
 
 class Tap(BaseModel):
@@ -183,14 +225,13 @@ def get_speech(bed_id: int, session: Session):
     text = speech.reminder_text(b["bed"], b["facts"])
     if text is None:
         return {"text": None, "audio": None}
-    try:
-        spend_call()
-        return {"text": text, "audio": speech.reminder_audio(text)}
-    except sarvam.SarvamError as error:
-        log.warning("Bulbul failed: %s", error)
-    except HTTPException:
-        pass
-    return {"text": text, "audio": None}
+    audio = speech.cached_audio(text)
+    if audio is None and db.use_speech(session, SESSION_SPEECH):
+        try:
+            audio = speech.new_audio(text)
+        except sarvam.SarvamError as error:
+            log.warning("Bulbul failed: %s", error)
+    return {"text": text, "audio": audio}
 
 
 def record_for_next_time(b) -> list[dict]:
@@ -199,17 +240,21 @@ def record_for_next_time(b) -> list[dict]:
 
 @app.post("/api/beds/{bed_id}/suggest")
 def suggest(bed_id: int, session: Session):
-    b = get_bed(session, bed_id)
-    if not b["clips"]:
-        raise HTTPException(422, "Record a handover first.")
-    spend_check(session)
-    try:
-        found = learn.suggest(record_for_next_time(b), [c["transcript"] for c in b["clips"]])
-    except sarvam.SarvamError as error:
-        log.warning("105B failed: %s", error)
-        raise HTTPException(502, "Could not look for new facts. The check above still stands.")
-    names = {f["id"]: f["text"] for f in record_for_next_time(b)}
-    return {"suggestions": [{**s, "replaces": names.get(s["fact_id"])} for s in found]}
+    with one_at_a_time(session):
+        b = get_bed(session, bed_id)
+        if not b["clips"]:
+            raise HTTPException(422, "Record a handover first.")
+        spend_check(session)
+        try:
+            found = learn.suggest(record_for_next_time(b), [c["transcript"] for c in b["clips"]])
+        except sarvam.SarvamError as error:
+            log.warning("105B failed: %s", error)
+            raise HTTPException(502, "Could not look for new facts. The check above still stands.")
+        old = {f["id"]: f for f in record_for_next_time(b)}
+        return {"suggestions": [
+            {**s, "replaces": old[s["fact_id"]]["text"] if s["fact_id"] else None,
+             "was_critical": bool(s["fact_id"]) and old[s["fact_id"]]["importance"] == "critical"}
+            for s in found]}
 
 
 class Suggestion(BaseModel):
@@ -226,16 +271,20 @@ class Confirmed(BaseModel):
 
 @app.post("/api/beds/{bed_id}/facts")
 def save_facts(bed_id: int, body: Confirmed, session: Session):
-    b = get_bed(session, bed_id)
-    items = [i.model_dump() for i in body.items]
-    # Same rules again here: the browser is not trusted to send only valid ones.
-    valid = learn.keep_valid(items, record_for_next_time(b), [c["transcript"] for c in b["clips"]])
-    if len(valid) != len(items):
-        raise HTTPException(422, "A suggestion no longer matches this handover. Nothing was saved.")
-    for kept, item in zip(valid, items, strict=True):
-        kept["importance"] = item["importance"]
-    db.save_suggestions(b, valid)
-    return {"bed": get_bed(session, bed_id)}
+    with one_at_a_time(session):
+        b = get_bed(session, bed_id)
+        items = [i.model_dump() for i in body.items]
+        # Same rules again here: the browser is not trusted to send only valid ones.
+        valid = learn.keep_valid(items, record_for_next_time(b), [c["transcript"] for c in b["clips"]])
+        if len(valid) != len(items):
+            raise HTTPException(422, "A suggestion no longer matches this handover. Nothing was saved.")
+        for kept, item in zip(valid, items, strict=True):
+            kept["importance"] = item["importance"]
+        new = sum(i["action"] == "add" for i in valid)
+        if new and len(record_for_next_time(b)) + new > db.MAX_FACTS:
+            raise HTTPException(422, f"A bed can hold {db.MAX_FACTS} facts. Nothing was saved.")
+        db.save_suggestions(b, valid)
+        return {"bed": get_bed(session, bed_id)}
 
 
 @app.post("/api/beds/{bed_id}/next")

@@ -1,6 +1,8 @@
 """The 4 invented patients. None of them is a real person.
 
 `text` is what Prism is asked about. `spoken` is how the reminder says it.
+The last words are hints for Saaras. Never put times or full facts there: with "8 pm"
+as a hint it wrote "8 pm" when the voice only said "eight", which helps a gap hide.
 """
 
 
@@ -14,7 +16,7 @@ PATIENTS = [
         fact("fall risk, must not walk alone", "fall risk, must not walk alone",
              "condition", "critical", "fall risk"),
         fact("wound dressing is due at 9 pm", "wound dressing due at 9 pm",
-             "task", "critical", "wound dressing", "9 pm"),
+             "task", "critical", "wound dressing"),
         fact("had knee surgery yesterday", "knee surgery yesterday",
              "condition", "normal", "knee surgery"),
         fact("pain medicine was given at 6 pm", "pain medicine given at 6 pm",
@@ -22,13 +24,13 @@ PATIENTS = [
     ]},
     {"bed": 2, "name": "Imran", "age": 34, "facts": [
         fact("nothing to eat or drink after midnight", "nothing to eat or drink after midnight",
-             "task", "critical", "nil by mouth", "NPO", "midnight"),
+             "task", "critical", "nil by mouth", "NPO"),
         fact("surgery is at 7 am", "surgery at 7 am",
-             "task", "critical", "surgery", "7 am"),
+             "task", "critical", "surgery"),
         fact("has appendix pain", "appendix pain",
              "condition", "normal", "appendix", "appendicitis"),
         fact("IV fluids are running", "IV fluids running",
-             "medicine", "normal", "IV fluids", "drip"),
+             "medicine", "normal", "drip"),
     ]},
     {"bed": 3, "name": "Mary", "age": 71, "facts": [
         fact("hard of hearing in the left ear, so speak on the right side",
@@ -39,17 +41,17 @@ PATIENTS = [
         fact("has pneumonia", "pneumonia",
              "condition", "normal", "pneumonia"),
         fact("daughter visits at 8 pm", "daughter visits at 8 pm",
-             "observation", "normal", "daughter", "8 pm"),
+             "observation", "normal", "daughter"),
     ]},
     {"bed": 4, "name": "Ramesh", "age": 46, "facts": [
         fact("allergic to penicillin", "penicillin allergy",
              "allergy", "critical", "penicillin", "allergy"),
         fact("blood test due at 8 pm", "blood test due at 8 pm",
-             "task", "critical", "blood test", "8 pm"),
+             "task", "critical", "blood test"),
         fact("has diabetes", "diabetes",
              "condition", "normal", "diabetes", "sugar patient"),
         fact("IV drip is running", "IV drip running",
-             "medicine", "normal", "IV drip", "drip"),
+             "medicine", "normal", "drip"),
     ]},
 ]
 

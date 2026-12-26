@@ -1,6 +1,4 @@
 """The spoken reminder. Fixed templates only; no language model writes these."""
-from functools import lru_cache
-
 from app import sarvam
 from app.decide import MISSED, WRONG
 
@@ -24,7 +22,17 @@ def reminder_text(bed: int, facts) -> str | None:
     return " ".join(parts)
 
 
-@lru_cache(maxsize=64)
-def reminder_audio(text: str) -> str:
-    """Base64 mp3. Cached, so replaying a reminder costs nothing."""
-    return sarvam.speak(text)
+_cache: dict[str, str] = {}
+
+
+def cached_audio(text: str) -> str | None:
+    return _cache.get(text)
+
+
+def new_audio(text: str) -> str:
+    """Base64 mp3. Kept in memory, so replaying a reminder costs nothing."""
+    audio = sarvam.speak(text)
+    if len(_cache) >= 64:
+        _cache.clear()
+    _cache[text] = audio
+    return audio

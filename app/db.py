@@ -16,10 +16,12 @@ from app.seed import PATIENTS, keyterms_for
 
 DB_PATH = os.environ.get("DB_PATH") or str(Path(__file__).resolve().parent.parent / "ward.db")
 KEEP_DAYS = 2
+MAX_FACTS = 20  # per bed; keeps one check small and cheap
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS sessions (
-  id TEXT PRIMARY KEY, created_at TEXT DEFAULT CURRENT_TIMESTAMP, checks_used INTEGER DEFAULT 0);
+  id TEXT PRIMARY KEY, created_at TEXT DEFAULT CURRENT_TIMESTAMP, checks_used INTEGER DEFAULT 0,
+  speech_used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS patients (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -64,6 +66,9 @@ def connect():
 def init():
     with connect() as con:
         con.executescript(TABLES)
+        columns = {row["name"] for row in con.execute("PRAGMA table_info(sessions)")}
+        if "speech_used" not in columns:  # a ward.db made before this column existed
+            con.execute("ALTER TABLE sessions ADD COLUMN speech_used INTEGER DEFAULT 0")
 
 
 def _seed_ward(con, session_id):
@@ -115,6 +120,18 @@ def use_check(session_id, limit: int) -> bool:
                            " WHERE id = ? AND checks_used < ?", (session_id, limit)).rowcount == 1
 
 
+def daily_left(limit: int) -> bool:
+    with connect() as con:
+        row = con.execute("SELECT calls FROM daily_usage WHERE day = date('now')").fetchone()
+        return (row[0] if row else 0) < limit
+
+
+def use_speech(session_id, limit: int) -> bool:
+    with connect() as con:
+        return con.execute("UPDATE sessions SET speech_used = speech_used + 1"
+                           " WHERE id = ? AND speech_used < ?", (session_id, limit)).rowcount == 1
+
+
 def checks_used(session_id) -> int:
     with connect() as con:
         return con.execute("SELECT checks_used FROM sessions WHERE id = ?",
@@ -143,9 +160,12 @@ def _bed(con, p) -> dict:
             for r in rows if r["fact_id"] == f["id"])
         facts.append(item)
     unchecked = {r["clip_id"] for r in rows if r["mentioned"] is None or r["contradicted"] is None}
+    colour = card_colour(facts)
+    if unchecked and colour != "red":
+        colour = "grey"  # something was said that nobody has checked yet
     return {
         "id": p["id"], "bed": p["bed"], "name": p["name"], "age": p["age"], "handover": h,
-        "colour": card_colour(facts), "facts": facts, "upcoming": upcoming,
+        "colour": colour, "facts": facts, "upcoming": upcoming,
         "clips": [{"id": c["id"], "transcript": c["transcript"], "language": c["language"],
                    "source": c["source"], "unchecked": c["id"] in unchecked} for c in clips],
     }
@@ -188,9 +208,13 @@ def add_clip(b, transcript, language, source, results) -> int:
         return clip_id
 
 
-def recheck_clip(clip_id, transcript, edited, results):
+def recheck_clip(b, clip_id, transcript, edited, results):
     with connect() as con:
-        if edited:  # the old scores and taps were about different words
+        # Taps answered the old picture. The new scores may show a contradiction.
+        con.execute("UPDATE results SET confirmed_by_tap = 0 WHERE clip_id IN"
+                    " (SELECT id FROM clips WHERE patient_id = ? AND handover = ?)",
+                    (b["id"], b["handover"]))
+        if edited:  # the old scores were about different words
             con.execute("DELETE FROM results WHERE clip_id = ?", (clip_id,))
             con.execute("UPDATE clips SET transcript = ? WHERE id = ?", (transcript, clip_id))
         _save_results(con, clip_id, results)
@@ -204,6 +228,7 @@ def confirm(b, fact_id):
 
 
 def save_suggestions(b, items):
+    """An updated fact stays critical if the old one was."""
     h = b["handover"]
     with connect() as con:
         for s in items:
@@ -218,7 +243,8 @@ def save_suggestions(b, items):
                     "INSERT INTO facts (patient_id, text, spoken, category, importance, from_handover)"
                     " VALUES (?, ?, ?, ?, ?, ?)",
                     (b["id"], s["text"], s["text"], old["category"] if old else "observation",
-                     s["importance"], h + 1))
+                     "critical" if old and old["importance"] == "critical" else s["importance"],
+                     h + 1))
 
 
 def next_handover(b):

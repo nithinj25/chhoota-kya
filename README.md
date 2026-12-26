@@ -104,7 +104,7 @@ SETUP      4 invented patients, each with known facts
 **1. Record.** "Ramesh, sugar patient, drip nadeetide, fever banthu evening."
 (sugar patient = diabetic; drip nadeetide = the drip is running; fever banthu = fever came)
 
-**2. Hear.** Saaras returns the text. We send the patient's name, medicines and tests as `keyterms` so it hears them better.
+**2. Hear.** Saaras returns the text. We send the patient's name, medicines and tests as `keyterms` so it hears them better, but never times: with "8 pm" as a hint, Saaras wrote "8 pm" when the voice only said "eight".
 
 **3 and 4. Check and decide.** These scores are made up for illustration:
 
@@ -164,6 +164,8 @@ Check only the **new clip**, not the old and new text joined together. If the nu
 - A fact already SAID stays SAID, unless the new clip contradicts it (`c >= 0.7`), which makes it WRONG.
 - Any other fact is updated only if the new clip makes it SAID or WRONG. Otherwise it keeps its old result.
 - The nurse can also tap "Yes, I said it" or "Noted" to clear a fact. Save that as `confirmed_by_tap`, separate from SAID, and count it as cleared for the card colour.
+- Checking a clip again (after a failure or a correction) removes the taps for that handover, because the new scores may show a contradiction the nurse has not seen.
+- While any clip is still unchecked, the card is grey unless it is red. It can never be green.
 
 ## 7. Rules for the learn step
 
@@ -175,7 +177,7 @@ Check only the **new clip**, not the old and new text joined together. If the nu
 
 On its own, 105B was not reliable at this: it sometimes called a fact "finished" just because it was mentioned. So 105B only picks out the statements and their exact words. Prism then decides which record entry each one is about, and whether it is new, changed or done. Anything Prism is unsure about is dropped.
 
-Nothing is saved until the nurse confirms. Every suggestion must include the exact words it came from. If those words are not in the transcript, code throws the suggestion away. New facts start as `normal`, and the nurse can mark them critical.
+Nothing is saved until the nurse confirms. Every suggestion must include the exact words it came from. If those words are not in the transcript, code throws the suggestion away. New facts start as `normal`, and the nurse can mark them critical. An updated fact stays critical if the old one was. A bed holds at most 20 facts.
 
 ## 8. Sarvam APIs
 
@@ -331,7 +333,7 @@ Each patient also has a `handover` number, each clip records which handover it b
 
 ### Important details
 - **Every visitor gets their own ward**, so two judges do not change each other's cards.
-- **Protect the credits:** limit each session to 40 checks and the whole site to 1,000 paid calls a day (`DAILY_CALLS`).
+- **Protect the credits:** limit each session to 40 checks and the whole site to 1,000 calls to Sarvam a day, retries included (`DAILY_CALLS`).
 - **Do not store audio.** Send it to Sarvam, keep the text, drop the audio.
 - The microphone needs HTTPS, except on localhost.
 - Show the result cards as soon as they are ready. Do not wait for the voice.

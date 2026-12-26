@@ -1,6 +1,7 @@
 """All Sarvam API calls. The key is read from .env and never printed."""
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -14,6 +15,9 @@ TIMEOUT_SECONDS = 20
 RETRY_STATUSES = {429, 500, 502, 503}
 RETRY_PAUSE_SECONDS = 1.0
 
+# Slow calls may hold at most this many of the server's 40 threads, so pages still load.
+_slots = threading.BoundedSemaphore(20)
+
 _shared = httpx.Client(timeout=TIMEOUT_SECONDS)  # reused, so calls skip the handshake
 
 
@@ -21,7 +25,20 @@ class SarvamError(Exception):
     """A Sarvam call failed. Callers must treat the result as unknown."""
 
 
+def before_call():
+    """The server replaces this to count every paid call. It may raise SarvamError."""
+
+
 def _post(path: str, client: httpx.Client | None = None, **kwargs) -> dict:
+    if not _slots.acquire(blocking=False):
+        raise SarvamError("too many calls are already running")
+    try:
+        return _post_with_retry(path, client, **kwargs)
+    finally:
+        _slots.release()
+
+
+def _post_with_retry(path, client, **kwargs) -> dict:
     """POST with one retry on timeouts, rate limits and server errors."""
     key = os.environ.get("SARVAM_API_KEY", "").strip()
     if not key:
@@ -31,6 +48,7 @@ def _post(path: str, client: httpx.Client | None = None, **kwargs) -> dict:
     for attempt in range(2):
         if attempt:
             time.sleep(RETRY_PAUSE_SECONDS)
+        before_call()
         try:
             response = (client or _shared).post(
                 BASE_URL + path, headers={"api-subscription-key": key}, **kwargs
@@ -91,8 +109,18 @@ def build_questions(facts: list[dict]) -> dict:
     return questions
 
 
+def _answers(data: dict) -> dict:
+    answers = data.get("answers")
+    return answers if isinstance(answers, dict) else {}
+
+
+def _answer(answers: dict, key: str) -> dict:
+    answer = answers.get(key)
+    return answer if isinstance(answer, dict) else {}
+
+
 def _score(answers: dict, key: str) -> float | None:
-    value = (answers.get(key) or {}).get("noul")
+    value = _answer(answers, key).get("noul")
     if isinstance(value, (int, float)) and 0 <= value <= 1:
         return float(value)
     return None
@@ -112,7 +140,7 @@ def check_facts(transcript: str, facts: list[dict], client: httpx.Client | None 
             "questions": build_questions(facts),
         },
     )
-    answers = data.get("answers") or {}
+    answers = _answers(data)
     return {
         "scores": {
             f["id"]: (
@@ -132,8 +160,8 @@ def ask_prism(state: str, questions: dict) -> dict:
         "state": state,
         "questions": questions,
     })
-    answers = data.get("answers") or {}
-    return {key: (answers.get(key) or {}).get("choice") if q["type"] == "choice"
+    answers = _answers(data)
+    return {key: _answer(answers, key).get("choice") if q["type"] == "choice"
             else _score(answers, key) for key, q in questions.items()}
 
 

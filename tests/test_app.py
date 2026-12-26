@@ -1,4 +1,5 @@
 """The whole flow with Sarvam replaced by simple fakes. No network."""
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -50,7 +51,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(sarvam, "transcribe", broken)
     monkeypatch.setattr(sarvam, "chat_json", broken)
     monkeypatch.setattr(sarvam, "ask_prism", fake_prism)
-    speech.reminder_audio.cache_clear()
+    speech._cache.clear()
     with TestClient(main.app) as c:
         c.post("/api/session")
         yield c
@@ -207,3 +208,88 @@ def test_speech_falls_back_to_text(client, monkeypatch):
     monkeypatch.setattr(sarvam, "speak", broken)
     spoken = client.get(f"/api/beds/{bed['id']}/speech").json()
     assert spoken["text"].startswith("Bed 4.") and spoken["audio"] is None
+
+
+def tap(client, bed, index=0):
+    r = client.post(f"/api/beds/{bed['id']}/confirm", json={"fact_id": bed["facts"][index]["id"]})
+    return r.json()["bed"]
+
+
+def test_a_tap_cannot_hide_a_contradiction_found_by_a_retry(client, monkeypatch):
+    say(client, "blood test, sugar, drip")
+    monkeypatch.setattr(sarvam, "check_facts", broken)
+    bed = tap(client, say(client, "no allergies"))
+    assert bed["colour"] == "grey"  # cleared by tap, but the second clip is still unchecked
+    monkeypatch.setattr(sarvam, "check_facts", fake_check)
+    url = f"/api/beds/{bed['id']}/clips/{bed['clips'][1]['id']}/recheck"
+    bed = client.post(url, json={}).json()["bed"]
+    assert bed["colour"] == "red" and bed["facts"][0]["result"] == "WRONG"
+
+
+def test_a_tap_cannot_hide_a_contradiction_in_an_edited_clip(client):
+    say(client, "blood test, sugar, drip")
+    bed = tap(client, say(client, "nothing else"))
+    assert bed["colour"] == "green"
+    url = f"/api/beds/{bed['id']}/clips/{bed['clips'][0]['id']}/recheck"
+    bed = client.post(url, json={"text": "blood test, sugar, drip, no allergies"}).json()["bed"]
+    assert bed["colour"] == "red"
+
+
+def test_updating_a_critical_fact_keeps_it_critical(client):
+    bed = say(client, "allergic, sugar, drip, blood test at 9")
+    items = [{"action": "update", "fact_id": bed["facts"][1]["id"], "text": "blood test due at 9 pm",
+              "quote": "blood test at 9", "importance": "normal"}]
+    bed = client.post(f"/api/beds/{bed['id']}/facts", json={"items": items}).json()["bed"]
+    assert bed["upcoming"][0]["importance"] == "critical"
+
+
+def test_a_bed_cannot_hold_endless_facts(client):
+    bed = say(client, "sugar")
+    items = [{"action": "add", "text": f"New fact {i}", "quote": "sugar"} for i in range(17)]
+    url = f"/api/beds/{bed['id']}/facts"
+    assert client.post(url, json={"items": items}).status_code == 422
+    assert client.post(url, json={"items": items[:16]}).status_code == 200
+    assert client.post(url, json={"items": items[16:]}).status_code == 422
+
+
+def test_replaying_speech_is_free_and_new_speech_is_capped(client, monkeypatch):
+    spoken = []
+    monkeypatch.setattr(sarvam, "speak", lambda text: spoken.append(text) or "bXAz")
+    monkeypatch.setattr(main, "SESSION_SPEECH", 1)
+    url = f"/api/beds/{say(client, 'sugar')['id']}/speech"
+    assert all(client.get(url).json()["audio"] for _ in range(5)) and len(spoken) == 1
+    say(client, "allergic")
+    assert client.get(url).json()["audio"] is None and len(spoken) == 1
+
+
+def test_large_upload_without_a_length_is_refused(client):
+    def endless():
+        for _ in range(60):
+            yield b"x" * 100_000
+    r = client.post(f"/api/beds/{bed4(client)['id']}/clip", content=endless(),
+                    headers={"content-type": "multipart/form-data; boundary=x"})
+    assert r.status_code == 413
+
+
+def test_only_one_check_at_a_time(client):
+    with main.one_at_a_time(client.cookies["ward"]):
+        r = client.post(f"/api/beds/{bed4(client)['id']}/clip", data={"text": "sugar"})
+        assert r.status_code == 409
+    say(client, "sugar")
+
+
+REAL_CHECK = sarvam.check_facts
+
+
+def test_every_attempt_counts_and_odd_answers_are_not_scores(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "fake")
+    monkeypatch.setattr(sarvam, "RETRY_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(main, "DAILY_CALLS", 3)
+    replies = [httpx.Response(503), httpx.Response(200, json={"answers": {"1_mentioned": 0.9}}),
+               httpx.Response(200, json={"answers": [1]})]
+    fake = httpx.Client(transport=httpx.MockTransport(lambda _request: replies.pop(0)))
+    facts = [{"id": "1", "text": "x"}]
+    for _ in range(2):  # three attempts in total
+        assert REAL_CHECK("t", facts, fake)["scores"] == {"1": (None, None)}
+    with pytest.raises(sarvam.SarvamError, match="daily limit"):
+        REAL_CHECK("t", facts, fake)
