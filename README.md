@@ -205,23 +205,15 @@ Docs index: https://docs.sarvam.ai/llms.txt
 ```json
 {
   "model": "sarvam-prism",
-  "state": "Handover transcript: Ramesh, sugar patient, drip nadeetide...",
+  "state": "This is the nurse's handover for Ramesh in bed 4. The nurse said: Ramesh, sugar patient, drip nadeetide...",
   "questions": {
     "f1_mentioned": {
       "type": "noul",
-      "instructions": "The patient's record says: allergic to penicillin. Did the nurse mention this in the handover?",
-      "criteria": {
-        "true": "The nurse mentions it, in any language, in short or different words. A time without am or pm counts, such as 'eight o'clock' for 8 pm",
-        "false": "The nurse does not talk about it, or says the opposite"
-      }
+      "instructions": "The record of Ramesh (bed 4) says: allergic to penicillin. Did the nurse mention this about Ramesh in the handover?"
     },
     "f1_contradicted": {
       "type": "noul",
-      "instructions": "The patient's record says: allergic to penicillin. Does the nurse's handover contradict the record?",
-      "criteria": {
-        "true": "The nurse denies it, says the patient has none, says it stopped, or gives a different value or time",
-        "false": "The nurse agrees with the record, or simply does not talk about it"
-      }
+      "instructions": "The record of Ramesh (bed 4) says: allergic to penicillin. Does what the nurse says about Ramesh contradict the record?"
     }
   }
 }
@@ -234,7 +226,11 @@ Response shape (made-up scores):
                "f1_contradicted": { "type": "noul", "noul": 0.02 } } }
 ```
 
-- Wording matters. Asking whether the nurse "said something that conflicts with this fact" caught 9 of 18 wrong facts in tuning, and missed plain denials like "no drug allergies". Asking whether the handover "contradicts the record" caught 18 of 18. In the same way, "Did the nurse say this?" scored only 0.18 for "Blood test eight o'clock", and the wording above fixed it.
+- **Wording matters, and it was chosen by testing (26 December):**
+  - Asking whether the nurse "said something that conflicts with this fact" caught 9 of 18 wrong facts. Asking whether it "contradicts the record" caught 18 of 18.
+  - "Did the nurse say this?" scored 0.18 for "Blood test eight o'clock". "The record says... did the nurse mention this?" fixed it.
+  - Without the patient's name, a fact said about another patient ("Bed 5 Suresh has the penicillin allergy") was credited to this one. In 12 texts written to provoke this, 9 of 14 left-out facts came back as SAID. Naming the patient in the state and in the question brought that to 0.
+- We send no `criteria`. In our tests, changing their text did not change the scores of these yes/no questions.
 - `"noul"` is the correct spelling. It is a yes probability from 0 to 1.
 - Send all of a patient's questions in one request. An unknown key returns 422.
 - Pay-as-you-go limit: 120 requests a minute (rate limits page, 26 December).
@@ -297,6 +293,7 @@ chhoota-kya/
   recordings/           your voice clips (not committed) and what to say
   eval/
     handovers.jsonl     60 typed handovers
+    messy.jsonl         73 hard cases: other patients, corrections, slang
     voice.csv           answers for the voice clips
     run_eval.py
     results.md          written by run_eval.py
@@ -360,6 +357,9 @@ Each patient also has a `handover` number, each clip records which handover it b
 If possible, ask a nurse whether these look realistic.
 
 ## 10. Testing
+
+### Hard cases: `eval/messy.jsonl`
+73 texts written to break the check. They were used to choose the question wording, so their score is not independent proof. The voice recordings are.
 
 ### Unit tests: `decide.py`
 No network. Cover every branch, the exact limits (0.7 and 0.2), missing scores, the fix rules and every card colour.
@@ -432,6 +432,7 @@ python -m scripts.step1_prism    # 5 typed handovers
 python -m scripts.step2_speech   # your clips, with and without keyterms
 python -m eval.run_eval tune     # 40 texts, to choose the limits
 python -m eval.run_eval test     # 20 kept aside, writes eval/results.md
+python -m eval.run_eval messy    # 73 hard cases, writes eval/results.md
 python -m eval.run_eval voice    # your clips, writes eval/results.md
 ```
 

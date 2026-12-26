@@ -9,7 +9,7 @@ import httpx
 
 from app.decide import HIGH, LOW
 from app.sarvam import TIMEOUT_SECONDS, SarvamError, check_facts
-from app.seed import facts_for
+from app.seed import facts_for, patient_in
 
 FACTS = facts_for(4)
 
@@ -45,7 +45,7 @@ def main() -> int:
         for name, truth, text in HANDOVERS:
             start = time.perf_counter()
             try:
-                result = check_facts(text, FACTS, client=client)
+                result = check_facts(text, FACTS, patient_in(4), client=client)
             except SarvamError as error:
                 print(f"\nStopped at '{name}': {error}")
                 return 1

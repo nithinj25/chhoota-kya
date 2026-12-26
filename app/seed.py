@@ -23,7 +23,7 @@ PATIENTS = [
              "medicine", "normal", "pain medicine", "painkiller"),
     ]},
     {"bed": 2, "name": "Imran", "age": 34, "facts": [
-        fact("nothing to eat or drink after midnight", "nothing to eat or drink after midnight",
+        fact("NPO, nothing to eat or drink after midnight (12 am)", "nothing to eat or drink after midnight",
              "task", "critical", "nil by mouth", "NPO"),
         fact("surgery is at 7 am", "surgery at 7 am",
              "task", "critical", "surgery"),
@@ -58,8 +58,11 @@ PATIENTS = [
 
 def facts_for(bed: int) -> list[dict]:
     """Facts of one bed with ids f1..f4, for the scripts and the test set."""
-    patient = next(p for p in PATIENTS if p["bed"] == bed)
-    return [{"id": f"f{i}", **f} for i, f in enumerate(patient["facts"], 1)]
+    return [{"id": f"f{i}", **f} for i, f in enumerate(patient_in(bed)["facts"], 1)]
+
+
+def patient_in(bed: int) -> dict:
+    return next(p for p in PATIENTS if p["bed"] == bed)
 
 
 def keyterms_for(name: str, term_lists) -> list[str]:

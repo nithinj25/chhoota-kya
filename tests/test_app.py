@@ -9,7 +9,7 @@ SAY, SKIP, DENY = (0.95, 0.01), (0.02, 0.01), (0.02, 0.95)
 WORDS = {"penicillin": "allergic", "blood": "blood test", "diabetes": "sugar", "drip": "drip"}
 
 
-def fake_check(transcript, facts, client=None):
+def fake_check(transcript, facts, patient, client=None):
     text, scores = transcript.lower(), {}
     for fact in facts:
         word = next((v for k, v in WORDS.items() if k in fact["text"]), fact["text"].lower())
@@ -290,6 +290,13 @@ def test_every_attempt_counts_and_odd_answers_are_not_scores(client, monkeypatch
     fake = httpx.Client(transport=httpx.MockTransport(lambda _request: replies.pop(0)))
     facts = [{"id": "1", "text": "x"}]
     for _ in range(2):  # three attempts in total
-        assert REAL_CHECK("t", facts, fake)["scores"] == {"1": (None, None)}
+        assert REAL_CHECK("t", facts, {"name": "Ramesh", "bed": 4}, fake)["scores"] == {"1": (None, None)}
     with pytest.raises(sarvam.SarvamError, match="daily limit"):
-        REAL_CHECK("t", facts, fake)
+        REAL_CHECK("t", facts, {"name": "Ramesh", "bed": 4}, fake)
+
+
+def test_prism_is_told_whose_handover_it_is():
+    patient = {"name": "Ramesh", "bed": 4}
+    questions = sarvam.build_questions([{"id": "f1", "text": "allergic to penicillin"}], patient)
+    assert all("Ramesh (bed 4)" in q["instructions"] for q in questions.values())
+    assert "Ramesh in bed 4" in sarvam.handover_state("hello", patient)

@@ -12,6 +12,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body {
   margin: 0 auto; padding: 1.25rem 1rem 2rem; max-width: 62rem;
   background: var(--floor); color: var(--ink);
@@ -31,6 +32,7 @@ button:disabled { opacity: .5; cursor: default; }
 #ward { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; margin: 1.25rem 0 0; padding: 0 .5rem 1.25rem; border-top: .5rem solid var(--ink); }
 .bed { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .1rem; min-height: 9.5rem; padding: 3.1rem .25rem .7rem; position: relative; border: 2px solid var(--line); border-top: 0; border-radius: 0 0 .9rem .9rem; background: #f3f8fa; line-height: 1.2; }
 .bed::before { content: ""; position: absolute; top: .55rem; left: 18%; right: 18%; height: 1.9rem; border-radius: .55rem; background: var(--sheet); border: 2px solid var(--line); }
+.bed:disabled { opacity: 1; }
 .bed small { font-weight: 400; font-size: .875rem; }
 .bed[aria-current="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
 .bed.red { background: var(--red); color: #fff; }
@@ -40,6 +42,8 @@ button:disabled { opacity: .5; cursor: default; }
 .bed.yellow { background: var(--yellow); }
 
 #notice { margin-bottom: 1rem; padding: .75rem 1rem; background: var(--ink); color: #fff; border-radius: .5rem; }
+#sheet, #notice { overflow-wrap: anywhere; }
+#ward, #notice { scroll-margin-top: .75rem; }
 #sheet { background: var(--sheet); padding: 1.25rem; border-radius: .25rem; }
 .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem 1rem; }
 h2 { font-size: 1.6rem; font-weight: 750; line-height: 1.15; }
@@ -67,6 +71,7 @@ h3 { font-size: 1.0625rem; font-weight: 600; }
 .say { margin: 1rem 0 0; padding: .8rem 1rem; background: var(--red); color: #fff; border-radius: .5rem; display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
 .say button { color: var(--red); border-color: #fff; flex: none; }
 #record { width: 100%; min-height: 4.5rem; font-size: 1.25rem; border-radius: 2.25rem; }
+#record:disabled { opacity: 1; background: var(--soft); border-color: var(--soft); }
 #record.on { background: var(--red); border-color: var(--red); }
 .bar { height: .4rem; margin-top: .6rem; background: var(--floor); border-radius: .2rem; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--red); }
@@ -91,4 +96,8 @@ footer { margin-top: 1.25rem; font-size: .9375rem; color: var(--soft); }
   #ward { gap: .4rem; padding-inline: 0; }
   .bed { font-size: .9375rem; }
   .bed small { font-size: .8125rem; }
+}
+@media (max-width: 30rem) and (max-height: 45rem) {
+  .bed { min-height: 7.75rem; padding-top: 2.6rem; }
+  .bed::before { height: 1.5rem; }
 }

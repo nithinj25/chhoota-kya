@@ -70,42 +70,31 @@ def _post_with_retry(path, client, **kwargs) -> dict:
     raise SarvamError(problem)
 
 
-def contradiction_question(text: str) -> dict:
-    """This wording was the clear winner in tuning (README section 8)."""
-    return {
-        "type": "noul",
-        "instructions": (
-            f"The patient's record says: {text}. Does the nurse's handover contradict the record?"
-        ),
-        "criteria": {
-            "true": (
-                "The nurse denies it, says the patient has none, says it stopped, "
-                "or gives a different value or time"
-            ),
-            "false": "The nurse agrees with the record, or simply does not talk about it",
-        },
-    }
+def handover_state(transcript: str, patient: dict) -> str:
+    """Says whose handover this is, because nurses often mention other patients too."""
+    return (f"This is the nurse's handover for {patient['name']} in bed {patient['bed']}. "
+            f"The nurse said: {transcript}")
 
 
-def build_questions(facts: list[dict]) -> dict:
+def mentioned_question(text: str, patient: dict) -> dict:
+    name, bed = patient["name"], patient["bed"]
+    return {"type": "noul", "instructions": f"The record of {name} (bed {bed}) says: {text}. "
+            f"Did the nurse mention this about {name} in the handover?"}
+
+
+def contradiction_question(text: str, patient: dict) -> dict:
+    """These wordings won in tuning (README section 8). Retest before changing a word."""
+    name, bed = patient["name"], patient["bed"]
+    return {"type": "noul", "instructions": f"The record of {name} (bed {bed}) says: {text}. "
+            f"Does what the nurse says about {name} contradict the record?"}
+
+
+def build_questions(facts: list[dict], patient: dict) -> dict:
     """Two yes/no questions per fact: was it mentioned, was it contradicted."""
     questions = {}
     for fact in facts:
-        questions[f"{fact['id']}_mentioned"] = {
-            "type": "noul",
-            "instructions": (
-                f"The patient's record says: {fact['text']}. "
-                "Did the nurse mention this in the handover?"
-            ),
-            "criteria": {
-                "true": (
-                    "The nurse mentions it, in any language, in short or different words. "
-                    "A time without am or pm counts, such as 'eight o'clock' for 8 pm"
-                ),
-                "false": "The nurse does not talk about it, or says the opposite",
-            },
-        }
-        questions[f"{fact['id']}_contradicted"] = contradiction_question(fact["text"])
+        questions[f"{fact['id']}_mentioned"] = mentioned_question(fact["text"], patient)
+        questions[f"{fact['id']}_contradicted"] = contradiction_question(fact["text"], patient)
     return questions
 
 
@@ -126,7 +115,8 @@ def _score(answers: dict, key: str) -> float | None:
     return None
 
 
-def check_facts(transcript: str, facts: list[dict], client: httpx.Client | None = None) -> dict:
+def check_facts(transcript: str, facts: list[dict], patient: dict,
+                client: httpx.Client | None = None) -> dict:
     """Return {"scores": {fact_id: (mentioned, contradicted)}, "input_tokens": n}.
 
     A missing or invalid score comes back as None, never as a guess.
@@ -136,8 +126,8 @@ def check_facts(transcript: str, facts: list[dict], client: httpx.Client | None 
         client=client,
         json={
             "model": "sarvam-prism",
-            "state": f"Handover transcript: {transcript}",
-            "questions": build_questions(facts),
+            "state": handover_state(transcript, patient),
+            "questions": build_questions(facts, patient),
         },
     )
     answers = _answers(data)

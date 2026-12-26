@@ -2,9 +2,10 @@
 
   python -m eval.run_eval tune    40 texts: shows which limits work best
   python -m eval.run_eval test    20 texts: the numbers to report
+  python -m eval.run_eval messy   73 hard texts: other patients, corrections, slang
   python -m eval.run_eval voice   your clips in recordings/, answers in eval/voice.csv
 
-`test` and `voice` write their numbers into eval/results.md.
+`test`, `messy` and `voice` write their numbers into eval/results.md.
 """
 import csv
 import json
@@ -16,17 +17,21 @@ from pathlib import Path
 
 from app import sarvam
 from app.decide import HIGH, LOW, MISSED, NOT_CHECKED, SAID, UNSURE, WRONG, decide
-from app.seed import PATIENTS, facts_for, keyterms_for
+from app.seed import facts_for, keyterms_for, patient_in
 
 HERE = Path(__file__).resolve().parent
 RECORDINGS = HERE.parent / "recordings"
 MIMES = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav",
          ".ogg": "audio/ogg", ".opus": "audio/ogg", ".webm": "audio/webm"}
 LETTERS = {"S": SAID, "M": MISSED, "W": WRONG}
+TITLES = {"test": "Typed handovers (20 kept aside)", "voice": "Voice recordings",
+          "messy": "Hard cases (used to choose the wording, so not independent)"}
 WORKERS = 4  # stays well under 120 requests a minute
 
 
 def load_texts(split):
+    if split == "messy":
+        return [json.loads(x) for x in (HERE / "messy.jsonl").read_text(encoding="utf-8").splitlines()]
     lines = (HERE / "handovers.jsonl").read_text(encoding="utf-8").splitlines()
     return [c for c in map(json.loads, lines) if c["split"] == split]
 
@@ -44,7 +49,7 @@ def load_voice():
 
 
 def hear(case, with_keyterms=True):
-    bed = next(p for p in PATIENTS if p["bed"] == case["bed"])
+    bed = patient_in(case["bed"])
     terms = keyterms_for(bed["name"], [f["keyterms"] for f in bed["facts"]]) if with_keyterms else []
     path = case["path"]
     return sarvam.transcribe(path.read_bytes(), path.name, MIMES[path.suffix.lower()], terms)["transcript"]
@@ -56,7 +61,7 @@ def score(case):
         text = case.get("text") or hear(case)
         if not text:
             raise sarvam.SarvamError("no words were heard")
-        scores = sarvam.check_facts(text, facts_for(case["bed"]))["scores"]
+        scores = sarvam.check_facts(text, facts_for(case["bed"]), patient_in(case["bed"]))["scores"]
         error = None
     except sarvam.SarvamError as problem:
         text, scores, error = case.get("text", ""), {k: (None, None) for k in case["expected"]}, str(problem)
@@ -126,10 +131,10 @@ def report(name, title, cases):
     old = path.read_text(encoding="utf-8") if path.exists() else (
         "# Results\n\nWritten by `eval/run_eval.py`. The texts were written by the builder, "
         "not taken from real handovers.\n\n"
-        "The 20 kept-aside texts have been run twice, both on 26 December 2026. After the first run "
-        "(13 of 13 gaps, 4 of 4 wrong facts, 0 of 63 false alarms, 1 of 80 unsure) the question "
-        "wording was changed because live use showed that \"eight o'clock\" was not matched to "
-        "8 pm. The new wording was chosen on the tuning texts and extra time phrases, not on these 20.\n")
+        "The 20 kept-aside texts have been run three times, all on 26 December 2026. The question "
+        "wording changed after the first run (live use showed \"eight o'clock\" was not matched to 8 pm) "
+        "and after the second (hard cases showed that a fact said about another patient was credited to "
+        "this one). Each wording was chosen on the tuning texts and the hard cases, not on these 20.\n")
     if start in old and end in old:
         old = old[:old.index(start)].rstrip() + "\n" + old[old.index(end) + len(end):]
     path.write_text(f"{old.rstrip()}\n\n{start}\n{body}{end}\n", encoding="utf-8", newline="\n")
@@ -138,7 +143,7 @@ def report(name, title, cases):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     mode = sys.argv[1] if len(sys.argv) == 2 else ""
-    if mode not in ("tune", "test", "voice"):
+    if mode not in ("tune", "test", "messy", "voice"):
         print(__doc__)
         return 2
     cases = load_voice() if mode == "voice" else load_texts(mode)
@@ -161,7 +166,7 @@ def main():
             print(f"{k}: {as_text(v)}")
         show_tuning(cases)
     else:
-        report(mode, "Voice recordings" if mode == "voice" else "Typed handovers (20 kept aside)", cases)
+        report(mode, TITLES[mode], cases)
     return 1 if any(c["error"] for c in cases) else 0
 
 

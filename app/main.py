@@ -114,11 +114,12 @@ def one_at_a_time(session):
             _running.discard(session)
 
 
-def run_check(transcript, facts) -> dict:
+def run_check(transcript, b) -> dict:
     """{fact_id: (mentioned, contradicted, result)}. A failure gives NOT_CHECKED."""
+    facts = b["facts"]
     asked = [{"id": str(f["id"]), "text": f["text"]} for f in facts]
     try:
-        scores = sarvam.check_facts(transcript, asked)["scores"]
+        scores = sarvam.check_facts(transcript, asked, b)["scores"]
     except sarvam.SarvamError as error:
         log.warning("Prism failed: %s", error)
         scores = {}
@@ -180,7 +181,7 @@ def add_clip(bed_id: int, session: Session, audio: UploadFile | None = None,
             transcript, language, source = heard["transcript"], heard["language"], "voice"
             if not transcript:
                 raise HTTPException(422, "No words were heard. Record again, or type it.")
-        results = run_check(transcript, b["facts"])
+        results = run_check(transcript, b)
         db.add_clip(b, transcript, language, source, results)
         return {"bed": get_bed(session, bed_id), "transcript": transcript,
                 "seconds": round(time.perf_counter() - started, 2)}
@@ -200,7 +201,7 @@ def recheck(bed_id: int, clip_id: int, body: Recheck, session: Session):
             raise HTTPException(404, "That recording is not part of this handover.")
         transcript = clean_text(body.text) or clip["transcript"]
         spend_check(session)
-        results = run_check(transcript, b["facts"])
+        results = run_check(transcript, b)
         db.recheck_clip(b, clip_id, transcript, transcript != clip["transcript"], results)
         return {"bed": get_bed(session, bed_id)}
 
@@ -246,7 +247,7 @@ def suggest(bed_id: int, session: Session):
             raise HTTPException(422, "Record a handover first.")
         spend_check(session)
         try:
-            found = learn.suggest(record_for_next_time(b), [c["transcript"] for c in b["clips"]])
+            found = learn.suggest(record_for_next_time(b), [c["transcript"] for c in b["clips"]], b)
         except sarvam.SarvamError as error:
             log.warning("105B failed: %s", error)
             raise HTTPException(502, "Could not look for new facts. The check above still stands.")
