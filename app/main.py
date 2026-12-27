@@ -174,7 +174,7 @@ def add_clip(bed_id: int, session: Session, audio: UploadFile | None = None,
         started = time.perf_counter()
         if audio is not None:
             try:
-                heard = sarvam.transcribe(sound, f"clip.{AUDIO_TYPES[mime]}", mime, db.bed_keyterms(b))
+                heard = sarvam.transcribe(sound, f"clip.{AUDIO_TYPES[mime]}", mime, [b["name"]])
             except sarvam.SarvamError as error:
                 log.warning("Saaras failed: %s", error)
                 raise HTTPException(502, "Could not turn the recording into text. Record again, or type it.")

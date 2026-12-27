@@ -17,7 +17,7 @@ from pathlib import Path
 
 from app import sarvam
 from app.decide import HIGH, LOW, MISSED, NOT_CHECKED, SAID, UNSURE, WRONG, decide
-from app.seed import facts_for, keyterms_for, patient_in
+from app.seed import facts_for, patient_in
 
 HERE = Path(__file__).resolve().parent
 RECORDINGS = HERE.parent / "recordings"
@@ -49,8 +49,7 @@ def load_voice():
 
 
 def hear(case, with_keyterms=True):
-    bed = patient_in(case["bed"])
-    terms = keyterms_for(bed["name"], [f["keyterms"] for f in bed["facts"]]) if with_keyterms else []
+    terms = [patient_in(case["bed"])["name"]] if with_keyterms else []
     path = case["path"]
     return sarvam.transcribe(path.read_bytes(), path.name, MIMES[path.suffix.lower()], terms)["transcript"]
 

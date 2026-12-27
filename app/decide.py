@@ -1,8 +1,8 @@
-"""The decision rules (README sections 5 and 6). Plain code, no network calls."""
+"""The decision rules (docs/SPEC.md sections 5 and 6). Plain code, no network calls."""
 
 SAID, MISSED, UNSURE, WRONG, NOT_CHECKED = "SAID", "MISSED", "UNSURE", "WRONG", "NOT_CHECKED"
 
-# Chosen on the 40 "tune" handovers only (see README section 5).
+# Chosen on the 40 "tune" handovers only (see docs/SPEC.md section 5).
 HIGH = 0.7
 LOW = 0.2
 

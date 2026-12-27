@@ -83,7 +83,7 @@ def mentioned_question(text: str, patient: dict) -> dict:
 
 
 def contradiction_question(text: str, patient: dict) -> dict:
-    """These wordings won in tuning (README section 8). Retest before changing a word."""
+    """These wordings won in tuning (docs/SPEC.md section 8). Retest before changing a word."""
     name, bed = patient["name"], patient["bed"]
     return {"type": "noul", "instructions": f"The record of {name} (bed {bed}) says: {text}. "
             f"Does what the nurse says about {name} contradict the record?"}
@@ -156,7 +156,11 @@ def ask_prism(state: str, questions: dict) -> dict:
 
 
 def transcribe(audio: bytes, filename: str, mime: str, keyterms: list[str]) -> dict:
-    """Saaras: speech to text. Returns {"transcript", "language"}."""
+    """Saaras: speech to text. Returns {"transcript", "language"}.
+
+    Send only the patient's name as a keyterm. With medical words as hints, Saaras
+    wrote "NPO" and "8 pm" when nobody had said them, which could hide a gap.
+    """
     form = {"model": "saaras:v4", "mode": "codemix", "language_code": "unknown"}
     if keyterms:
         form["keyterms"] = json.dumps(keyterms, ensure_ascii=False)

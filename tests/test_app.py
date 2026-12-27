@@ -198,7 +198,7 @@ def test_audio_path_and_failures(client, monkeypatch):
     seen["say"] = "sugar"
     assert client.post(url, files=clip).json()["bed"]["clips"][0]["source"] == "voice"
     assert (seen["filename"], seen["mime"]) == ("clip.webm", "audio/webm")
-    assert {"Ramesh", "penicillin"} <= set(seen["keyterms"])
+    assert seen["keyterms"] == ["Ramesh"]  # never facts: a hint can put words in
     assert client.post(url, files={"audio": ("a.txt", b"x", "text/plain")}).status_code == 415
     assert client.post(url, data={"text": "  "}).status_code == 422
 

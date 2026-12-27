@@ -4,7 +4,6 @@ A handover is one shift change. Each patient has a current handover number, and 
 fact applies from `from_handover` until `until_handover`, so facts learned today
 are checked next time and do not change today's card.
 """
-import json
 import os
 import secrets
 import sqlite3
@@ -12,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from app.decide import card_colour, replay
-from app.seed import PATIENTS, keyterms_for
+from app.seed import PATIENTS
 
 DB_PATH = os.environ.get("DB_PATH") or str(Path(__file__).resolve().parent.parent / "ward.db")
 KEEP_DAYS = 2
@@ -30,7 +29,7 @@ CREATE TABLE IF NOT EXISTS facts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
   text TEXT NOT NULL, spoken TEXT NOT NULL, category TEXT NOT NULL, importance TEXT NOT NULL,
-  status TEXT DEFAULT 'active', keyterms TEXT DEFAULT '[]',
+  status TEXT DEFAULT 'active',
   from_handover INTEGER DEFAULT 1, until_handover INTEGER);
 CREATE TABLE IF NOT EXISTS clips (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,10 +77,9 @@ def _seed_ward(con, session_id):
             (session_id, p["bed"], p["name"], p["age"])).lastrowid
         for f in p["facts"]:
             con.execute(
-                "INSERT INTO facts (patient_id, text, spoken, category, importance, keyterms)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (patient_id, f["text"], f["spoken"], f["category"], f["importance"],
-                 json.dumps(f["keyterms"])))
+                "INSERT INTO facts (patient_id, text, spoken, category, importance)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (patient_id, f["text"], f["spoken"], f["category"], f["importance"]))
 
 
 def create_session() -> str:
@@ -148,7 +146,6 @@ def _bed(con, p) -> dict:
     facts, upcoming = [], []
     for f in con.execute("SELECT * FROM facts WHERE patient_id = ? ORDER BY id", (p["id"],)):
         item = {k: f[k] for k in ("id", "text", "spoken", "category", "importance", "status")}
-        item["keyterms"] = json.loads(f["keyterms"])
         if f["from_handover"] > h:
             if f["until_handover"] is None:
                 upcoming.append(item)
@@ -183,10 +180,6 @@ def bed(session_id, patient_id) -> dict | None:
         p = con.execute("SELECT * FROM patients WHERE id = ? AND session_id = ?",
                         (patient_id, session_id)).fetchone()
         return _bed(con, p) if p else None
-
-
-def bed_keyterms(b) -> list[str]:
-    return keyterms_for(b["name"], [f["keyterms"] for f in b["facts"]])
 
 
 def _save_results(con, clip_id, results):

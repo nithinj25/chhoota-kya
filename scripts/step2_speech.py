@@ -1,4 +1,4 @@
-"""Step 2: do keyterms help Saaras? Prints each recording heard both ways.
+"""Step 2: does giving Saaras the patient's name help? Prints each recording heard both ways.
 
 Put clips in recordings/ first, then:  python -m scripts.step2_speech
 """
@@ -27,7 +27,7 @@ def main() -> int:
         return 1
     with ThreadPoolExecutor(3) as pool:
         for case, (plain, helped) in pool.map(both, cases):
-            print(f"\n{case['path'].name} (bed {case['bed']})\n  without keyterms: {plain}\n  with keyterms:    {helped}")
+            print(f"\n{case['path'].name} (bed {case['bed']})\n  without name: {plain}\n  with name:    {helped}")
     return 0
 
 

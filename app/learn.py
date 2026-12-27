@@ -1,4 +1,4 @@
-"""Suggest new facts from a handover (README section 7). Nothing is saved here."""
+"""Suggest new facts from a handover (docs/SPEC.md section 7). Nothing is saved here."""
 import json
 import unicodedata
 
